@@ -1,0 +1,2 @@
+# Lock screen of the TUI desktop: same password rules as a console login.
+auth include login

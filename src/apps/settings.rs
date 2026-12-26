@@ -1,0 +1,302 @@
+//! Settings. Every change applies at once and is written to config.toml.
+
+use super::{App, Cx, Mouse};
+use crate::cmd::Cmd;
+use crate::config::Config;
+use crate::gfx::*;
+use crate::ui::{List, hints};
+use crate::{theme, wallpaper};
+use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEventKind};
+
+enum Kind {
+    Pick(Vec<String>),
+    Flag,
+    Num(u32, u32, u32),
+}
+
+struct Row {
+    key: &'static str,
+    label: &'static str,
+    help: &'static str,
+    kind: Kind,
+}
+
+const TABS: [&str; 4] = ["Look", "Wallpaper", "Desktop", "Session"];
+
+pub struct Settings {
+    tab: usize,
+    list: List,
+    preview: wallpaper::Wallpaper,
+    /// Clickable areas from the last draw: tab strip ends and the first row.
+    tab_x: Vec<(i32, i32)>,
+    first: i32,
+    width: i32,
+}
+
+fn rows(tab: usize) -> Vec<Row> {
+    let strs = |v: &[&str]| Kind::Pick(v.iter().map(|s| s.to_string()).collect());
+    let r = |key, label, help, kind| Row { key, label, help, kind };
+    match tab {
+        0 => vec![
+            r("border", "Window border", "The line drawn around windows", strs(&BORDER_STYLES)),
+            r("shadows", "Shadows", "Shade what lies beneath a window", Kind::Flag),
+            r("glass", "Glass", "Let the wallpaper tint through windows, in percent", Kind::Num(0, 60, 10)),
+            r("animations", "Animations", "Windows open, close and glide. Off for a still desktop", Kind::Flag),
+            r("clock_24h", "24-hour clock", "Otherwise the clock shows am and pm", Kind::Flag),
+        ],
+        1 => vec![],
+        2 => vec![
+            r("bar", "Bar position", "Where the panel sits", strs(&["top", "bottom"])),
+            r("workspaces", "Workspaces", "How many to keep", Kind::Num(1, 9, 1)),
+            r("tiling", "Tile by default", "New workspaces arrange windows for you", Kind::Flag),
+            r("gap", "Tile gap", "Cells between tiled windows", Kind::Num(0, 4, 1)),
+            r("desktop_icons", "Desktop icons", "Launch apps with the mouse", Kind::Flag),
+            r("desktop_clock", "Desktop clock", "The large clock on an empty desktop", Kind::Flag),
+            r("wallpaper_fps", "Wallpaper speed", "Frames per second. 0 holds it still, which suits slow links", Kind::Num(0, 30, 2)),
+        ],
+        _ => vec![
+            r("screensaver_after", "Screensaver after", "Idle minutes. 0 is never", Kind::Num(0, 120, 5)),
+            r("screensaver", "Screensaver", "Scene to play while idle", strs(wallpaper::NAMES)),
+            r("lock_after", "Lock after", "Idle minutes. 0 is never", Kind::Num(0, 120, 5)),
+            r("copy_on_select", "Copy on select", "Selecting text in a terminal copies it", Kind::Flag),
+            r("splash", "Start animation", "Play the logo when a session starts", Kind::Flag),
+        ],
+    }
+}
+
+fn value(c: &Config, k: &str) -> String {
+    match k {
+        "border" => c.border.clone(),
+        "bar" => c.bar.clone(),
+        "screensaver" => c.screensaver.clone(),
+        "shadows" => c.shadows.to_string(),
+        "animations" => c.animations.to_string(),
+        "clock_24h" => c.clock_24h.to_string(),
+        "tiling" => c.tiling.to_string(),
+        "desktop_icons" => c.desktop_icons.to_string(),
+        "desktop_clock" => c.desktop_clock.to_string(),
+        "copy_on_select" => c.copy_on_select.to_string(),
+        "splash" => c.splash.to_string(),
+        "glass" => c.glass.to_string(),
+        "workspaces" => c.workspaces.to_string(),
+        "gap" => c.gap.to_string(),
+        "wallpaper_fps" => c.wallpaper_fps.to_string(),
+        "screensaver_after" => c.screensaver_after.to_string(),
+        "lock_after" => c.lock_after.to_string(),
+        _ => String::new(),
+    }
+}
+
+impl Settings {
+    pub fn new() -> Settings {
+        Settings { tab: 0, list: List::default(), preview: Default::default(), tab_x: vec![], first: 0, width: 80 }
+    }
+
+    /// Options above the plain rows: themes on Look, scenes on Wallpaper.
+    fn choices(&self) -> Vec<&'static str> {
+        match self.tab {
+            0 => theme::names(),
+            1 => wallpaper::NAMES.to_vec(),
+            _ => vec![],
+        }
+    }
+
+    fn total(&self) -> usize {
+        self.choices().len() + rows(self.tab).len()
+    }
+
+    fn change(&mut self, by: i32, cx: &mut Cx) {
+        let ch = self.choices();
+        if let Some(n) = ch.get(self.list.sel) {
+            return cx.cmd(if self.tab == 0 { Cmd::Theme(n.to_string()) } else { Cmd::Wallpaper(n.to_string()) });
+        }
+        let rows = rows(self.tab);
+        let Some(r) = rows.get(self.list.sel - ch.len()) else { return };
+        let cur = value(cx.config, r.key);
+        let v = match &r.kind {
+            Kind::Flag => (cur != "true").to_string(),
+            Kind::Pick(o) => {
+                let i = o.iter().position(|x| *x == cur).unwrap_or(0) as i32;
+                o[(i + by).rem_euclid(o.len() as i32) as usize].clone()
+            }
+            Kind::Num(lo, hi, st) => {
+                let v = cur.parse::<i64>().unwrap_or(0) + by as i64 * *st as i64;
+                v.clamp(*lo as i64, *hi as i64).to_string()
+            }
+        };
+        if v != cur {
+            cx.cmd(Cmd::Set(r.key.into(), v));
+        }
+    }
+
+    fn select(&mut self, i: usize, cx: &mut Cx) {
+        self.list.sel = i.min(self.total().saturating_sub(1));
+        // Moving through themes and scenes tries them on.
+        if self.list.sel < self.choices().len() {
+            self.change(0, cx);
+        }
+    }
+
+    fn switch(&mut self, by: i32) {
+        self.tab = (self.tab as i32 + by).rem_euclid(TABS.len() as i32) as usize;
+        self.list = List::default();
+    }
+}
+
+impl App for Settings {
+    fn title(&self) -> String {
+        "Settings".into()
+    }
+    fn icon(&self) -> &'static str {
+        "{}"
+    }
+    fn size(&self) -> (i32, i32) {
+        (82, 24)
+    }
+
+    fn render(&mut self, b: &mut Buffer, cx: &mut Cx) {
+        let th = cx.theme;
+        b.fill(b.area(), th.bg);
+        b.fill(Rect::new(0, 0, b.w, 1), th.surface);
+        self.tab_x.clear();
+        self.width = b.w;
+        let mut x = 1;
+        for (i, t) in TABS.iter().enumerate() {
+            let on = i == self.tab;
+            let st = if on { Style::fg(th.on(th.accent)).on(th.accent).bold() } else { Style::fg(th.muted) };
+            let e = b.text(x, 0, &format!(" {t} "), st);
+            self.tab_x.push((x, e));
+            x = e + 1;
+        }
+        let (choices, rows) = (self.choices(), rows(self.tab));
+        let body = b.h - 3;
+        self.first = 2;
+        // Fold themes and scenes into the same list as plain rows.
+        let vh = body - 1;
+        self.list.fit(choices.len() + rows.len(), vh);
+        let lw = if choices.is_empty() { b.w } else { (b.w / 2).min(44) };
+        for i in self.list.top..(choices.len() + rows.len()).min(self.list.top + vh.max(0) as usize) {
+            let y = self.first + (i - self.list.top) as i32;
+            let sel = i == self.list.sel;
+            if sel {
+                b.tint(Rect::new(1, y, lw - 2, 1), th.sel);
+            }
+            if let Some(n) = choices.get(i) {
+                let cur = if self.tab == 0 { cx.config.theme == *n } else { cx.config.wallpaper == *n };
+                b.text(2, y, if cur { "●" } else { "○" }, Style::fg(if cur { th.accent } else { th.border }));
+                b.text(4, y, n, Style::fg(th.text));
+                if self.tab == 0 {
+                    let t = theme::get(n);
+                    for (k, c) in [t.bg, t.accent, t.accent2, t.good, t.warn, t.bad].into_iter().enumerate() {
+                        b.text(lw - 16 + k as i32 * 2, y, "██", Style::fg(c));
+                    }
+                }
+                continue;
+            }
+            let r = &rows[i - choices.len()];
+            let v = value(cx.config, r.key);
+            b.text(2, y, r.label, Style::fg(th.text));
+            let right = lw - 3;
+            match &r.kind {
+                Kind::Flag => {
+                    let on = v == "true";
+                    let s = if on { "[ ■]" } else { "[■ ]" };
+                    b.text_right(right, y, s, Style::fg(if on { th.good } else { th.muted }).bold());
+                }
+                Kind::Pick(_) | Kind::Num(..) => {
+                    let v = match (r.key, v.as_str()) {
+                        ("screensaver_after" | "lock_after", "0") => "never".into(),
+                        ("screensaver_after" | "lock_after", m) => format!("{m} min"),
+                        ("glass", m) => format!("{m}%"),
+                        _ => v,
+                    };
+                    b.text_right(right, y, &format!("‹ {v} ›"), Style::fg(th.accent));
+                }
+            }
+        }
+        if !choices.is_empty() && b.w - lw > 12 {
+            let r = Rect::new(lw, 2, b.w - lw - 2, body - 2);
+            let mut p = Buffer::new(r.w - 2, r.h - 2);
+            self.preview.render(&cx.config.wallpaper, &mut p, (cx.t % 7200.0) as f32, th, 0.0);
+            // A miniature window shows how the theme sits on the scene.
+            if self.tab == 0 && p.w > 22 && p.h > 7 {
+                let w = Rect::new(p.w / 2 - 10, p.h / 2 - 2, 21, 5);
+                p.fade(Rect::new(w.x + 1, w.y + 1, w.w, w.h), th.shade(), 0.5);
+                p.fill(w, th.bg);
+                p.frame(w, &border_style(&cx.config.border), Style::fg(th.accent));
+                p.text(w.x + 2, w.y, " hello ", Style::fg(th.text).bold());
+                let e = p.text(w.x + 2, w.y + 1, "$ ", Style::fg(th.accent2));
+                p.text(e, w.y + 1, "ls", Style::fg(th.text));
+                let e = p.text(w.x + 2, w.y + 2, "src ", Style::fg(th.ansi[4]).bold());
+                let e = p.text(e, w.y + 2, "run.sh ", Style::fg(th.good));
+                p.text(e, w.y + 2, "err", Style::fg(th.bad));
+                p.text(w.x + 2, w.y + 3, "$ _", Style::fg(th.accent2));
+            }
+            for y in 0..p.h {
+                for x in 0..p.w {
+                    if let (Some(s), Some(d)) = (p.get(x, y), b.get_mut(r.x + 1 + x, r.y + 1 + y)) {
+                        *d = *s;
+                    }
+                }
+            }
+            b.frame(r, &border_style(&cx.config.border), Style::fg(th.border));
+        }
+        let help = match choices.get(self.list.sel) {
+            Some(_) if self.tab == 0 => "Colours for everything, terminals included".to_string(),
+            Some(n) => wallpaper::describe(n).to_string(),
+            None => rows.get(self.list.sel.saturating_sub(choices.len())).map(|r| r.help.to_string()).unwrap_or_default(),
+        };
+        b.text_max(2, b.h - 2, b.w - 4, &help, Style::fg(th.muted).italic());
+        let y = b.h - 1;
+        b.fill(Rect::new(0, y, b.w, 1), th.surface);
+        hints(b, 1, y, b.w - 2, &[("↑↓", "choose"), ("←→", "change"), ("Tab", "next page"), ("E", "edit config.toml")], th);
+    }
+
+    fn key(&mut self, k: KeyEvent, cx: &mut Cx) {
+        let n = self.total();
+        match k.code {
+            KeyCode::Tab => self.switch(1),
+            KeyCode::BackTab => self.switch(-1),
+            KeyCode::Left if self.list.sel < self.choices().len() => self.switch(-1),
+            KeyCode::Right if self.list.sel < self.choices().len() => self.switch(1),
+            KeyCode::Left => self.change(-1, cx),
+            KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') => self.change(1, cx),
+            KeyCode::Char('e') => cx.cmd(Cmd::Edit(crate::config::path())),
+            KeyCode::Esc => *cx.close = true,
+            _ => {
+                let mut l = self.list;
+                if l.key(&k, n, 8) {
+                    self.select(l.sel, cx);
+                }
+            }
+        }
+    }
+
+    fn mouse(&mut self, m: Mouse, cx: &mut Cx) {
+        match m.kind {
+            MouseEventKind::ScrollUp => self.list.step(-1, self.total()),
+            MouseEventKind::ScrollDown => self.list.step(1, self.total()),
+            MouseEventKind::Down(MouseButton::Left) if m.y == 0 => {
+                if let Some(i) = self.tab_x.iter().position(|(a, z)| m.x >= *a && m.x < *z) {
+                    self.tab = i;
+                    self.list = List::default();
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) if m.y >= self.first => {
+                let i = self.list.top + (m.y - self.first) as usize;
+                let lw = if self.choices().is_empty() { self.width } else { (self.width / 2).min(44) };
+                if i < self.total() && m.x < lw {
+                    self.list.sel = i;
+                    // The left arrow of a value steps back, anywhere else forward.
+                    let back = m.x > lw / 2 && m.x < lw - 8 && i >= self.choices().len();
+                    self.change(if back { -1 } else { 1 }, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn fps(&self) -> u32 {
+        if self.tab < 2 { 10 } else { 0 }
+    }
+}

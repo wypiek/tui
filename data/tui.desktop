@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=TUI
+Comment=A desktop environment made of text
+Exec=tui-session
+TryExec=cage
+Type=Application
+DesktopNames=TUI

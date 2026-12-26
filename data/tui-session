@@ -1,0 +1,23 @@
+#!/bin/sh
+# Start TUI as a graphical login session: one terminal, full screen, and nothing else.
+# Display managers run this through tui.desktop.
+set -eu
+
+if ! command -v cage >/dev/null; then
+    echo "tui-session: install 'cage', the kiosk compositor, to log in from a display manager" >&2
+    exit 1
+fi
+
+export XDG_CURRENT_DESKTOP=TUI
+export XDG_SESSION_DESKTOP=tui
+
+for term in ${TUI_TERMINAL:-} foot ghostty kitty alacritty; do
+    command -v "$term" >/dev/null || continue
+    case "$term" in
+        foot | kitty) exec cage -s -- "$term" tui ;;
+        *) exec cage -s -- "$term" -e tui ;;
+    esac
+done
+
+echo "tui-session: install a terminal: foot, ghostty, kitty or alacritty" >&2
+exit 1

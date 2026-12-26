@@ -1,0 +1,27 @@
+[package]
+name = "tui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+crossterm = "0.29.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+libc = "0.2.192"
+serde = { version = "1.0.230", features = ["derive"] }
+signal-hook = "0.4.6"
+toml = "1.2.3"
+toml_edit = "0.25.22"
+unicode-width = "0.2.3"
+zbus = "6.9.0"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true
