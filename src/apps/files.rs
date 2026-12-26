@@ -655,7 +655,7 @@ impl App for Files {
         tilde(&self.dir)
     }
     fn icon(&self) -> &'static str {
-        "[]"
+        "~/"
     }
     fn size(&self) -> (i32, i32) {
         (100, 28)

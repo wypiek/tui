@@ -1,5 +1,6 @@
 //! The desktop session: state, event loop and command dispatch.
 
+mod bar;
 mod draw;
 mod input;
 pub mod launcher;

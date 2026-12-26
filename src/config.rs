@@ -116,7 +116,7 @@ impl Default for Config {
             wallpaper_fps: 12,
             shadows: true,
             glass: 0,
-            desktop_icons: true,
+            desktop_icons: false,
             desktop_clock: true,
             clock_24h: true,
             splash: true,

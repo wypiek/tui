@@ -130,7 +130,7 @@ impl App for Help {
         "Help".into()
     }
     fn icon(&self) -> &'static str {
-        "??"
+        " ?"
     }
     fn size(&self) -> (i32, i32) {
         (76, 24)

@@ -274,7 +274,7 @@ impl Launcher {
             for (s, p) in hits.into_iter().take(8) {
                 let name = p.file_name().unwrap_or_default().to_string_lossy();
                 let place = p.parent().map(tilde).unwrap_or_default();
-                v.push((s, Item::new(if p.is_dir() { "[]" } else { "=|" }, &name, &place, "file", Cmd::OpenPath(p.clone()))));
+                v.push((s, Item::new(if p.is_dir() { "~/" } else { "≡/" }, &name, &place, "file", Cmd::OpenPath(p.clone()))));
             }
         }
         let (first, args) = q.split_once(' ').unwrap_or((&q, ""));
@@ -340,7 +340,7 @@ impl Launcher {
                 b.tint(Rect::new(r.x + 1, y, r.w - 2, 1), th.sel);
                 b.put(r.x + 1, y, '▌', Style::fg(th.accent));
             }
-            b.text(r.x + 3, y, &i.icon, Style::fg(if sel { th.accent } else { th.accent2 }).bold());
+            b.text(r.x + 3, y, &i.icon, Style::fg(crate::icons::hue(&i.icon, th)).bold());
             let kx = b.text_right(r.right() - 3, y, i.kind, Style::fg(if sel { th.muted } else { th.border.mix(th.muted, 0.4) }));
             let e = b.text_max(r.x + 6, y, kx - r.x - 8, &i.name, Style::fg(th.text).bold());
             if kx - e > 6 {
@@ -370,7 +370,7 @@ fn paths(q: &str) -> Vec<Item> {
     }
     v.into_iter().map(|p| {
         let d = p.is_dir();
-        Item::new(if d { "[]" } else { "=|" }, &tilde(&p), if d { "Folder" } else { "File" }, "path", Cmd::OpenPath(p))
+        Item::new(if d { "~/" } else { "≡/" }, &tilde(&p), if d { "Folder" } else { "File" }, "path", Cmd::OpenPath(p))
     }).collect()
 }
 

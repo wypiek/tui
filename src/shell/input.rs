@@ -412,6 +412,11 @@ impl Desktop {
     fn mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column as i32, m.row as i32);
         let moved = self.pointer != (x, y);
+        // The bar lights up under the pointer, and goes out behind it.
+        let bar = if self.cfg.bar == "bottom" { self.screen.h - 1 } else { 0 };
+        if (y == bar || self.pointer.1 == bar) && self.pointer != (x, y) {
+            self.dirty = true;
+        }
         self.pointer = (x, y);
         if self.lock.is_some() {
             return;

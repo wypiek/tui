@@ -7,6 +7,7 @@ mod config;
 mod conmouse;
 mod dbus;
 mod gfx;
+mod icons;
 mod ipc;
 mod keys;
 mod render;

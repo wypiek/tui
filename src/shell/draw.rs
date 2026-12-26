@@ -3,6 +3,7 @@
 use super::*;
 use crate::apps::BUILTIN;
 use crate::apps::help::LOGO;
+use crate::icons;
 use crate::render::CursorShape;
 use crate::ui::hints;
 use chrono::Local;
@@ -52,7 +53,7 @@ impl Desktop {
         if special {
             self.draw_away(&mut s, now, &mut cursor);
         } else {
-            self.draw_desktop(&mut s, now);
+            self.draw_desktop(&mut s);
             cursor = self.draw_windows(&mut s, now, pos);
             let full = self.windows.iter().any(|w| w.ws == self.ws && !w.min && w.mode == Mode::Full && Some(w.id) == self.focus) && matches!(self.overlay, Overlay::None);
             if !full {
@@ -84,7 +85,7 @@ impl Desktop {
         r
     }
 
-    fn draw_desktop(&mut self, s: &mut Buffer, _now: f64) {
+    fn draw_desktop(&mut self, s: &mut Buffer) {
         let th = &self.th;
         let area = Rect::new(0, if self.cfg.bar == "bottom" { 0 } else { 1 }, s.w, s.h - 1);
         self.icon_hits.clear();
@@ -103,24 +104,20 @@ impl Desktop {
             s.text_center(Rect::new(0, 0, s.w, s.h), y + 3, &d, Style::fg(ink.mix(th.sky[2], 0.15)));
         }
         if self.cfg.desktop_icons && s.w > 60 && s.h > 14 {
-            let per = ((area.h - 1) / 5).max(1);
             let order = ["terminal", "files", "editor", "monitor", "calendar", "calculator", "settings", "help"];
             for (i, id) in order.iter().enumerate() {
                 let Some(k) = BUILTIN.iter().position(|a| a.id == *id) else { continue };
-                let (c, r) = (i as i32 / per, i as i32 % per);
-                let q = Rect::new(2 + c * 13, area.y + 1 + r * 5, 11, 4);
+                let q = Rect::new(2, area.y + 1 + i as i32, 16, 1);
                 let hot = q.contains(self.pointer.0, self.pointer.1);
                 let ink = if th.light { th.text } else { th.text.mix(Rgb(255, 255, 255), 0.3) };
-                s.fade(q, if hot { th.accent } else { th.sky[0] }, if hot { 0.35 } else { 0.38 });
-                for (j, l) in BUILTIN[k].art.iter().enumerate() {
-                    let x = q.x + (q.w - text_width(l)) / 2;
-                    for (m, ch) in l.chars().enumerate().filter(|x| x.1 != ' ') {
-                        let line = "|-.'_/\\+".contains(ch);
-                        let c = if line { ink.mix(th.sky[1], if hot { 0.0 } else { 0.25 }) } else { th.accent };
-                        s.put(x + m as i32, q.y + j as i32, ch, Style::fg(c).bold());
-                    }
+                let hue = icons::hue(BUILTIN[k].icon, th);
+                s.fade(q, th.sky[0], 0.5);
+                for x in q.x..q.right() {
+                    let bg = s.get(x, q.y).map_or(th.bg, |c| c.bg);
+                    s.put(x, q.y, ' ', Style::fg(bg).on(if hot { hue } else { bg }));
                 }
-                s.text_center(q, q.y + 3, BUILTIN[k].name, Style::fg(ink));
+                s.text(q.x + 1, q.y, BUILTIN[k].icon, Style::fg(if hot { th.on(hue) } else { hue }).bold());
+                s.text(q.x + 4, q.y, BUILTIN[k].name, Style::fg(if hot { th.on(hue) } else { ink }));
                 self.icon_hits.push((q, k));
             }
         }
@@ -282,121 +279,12 @@ impl Desktop {
             }
             let title = if w.title.is_empty() { w.app.title() } else { w.title.clone() };
             let x = s.text(r.x + 2, r.y, " ", Style::fg(line));
-            let x = s.text(x, r.y, w.app.icon(), Style::fg(if front { th.accent2 } else { th.muted }).bold());
+            let x = s.text(x, r.y, w.app.icon(), Style::fg(if front { icons::hue(w.app.icon(), th) } else { th.muted }).bold());
             let st = if front { Style::fg(th.text).bold() } else { Style::fg(th.muted) };
             let x = s.text_max(x + 1, r.y, bx - x - 3, &title, st);
             s.put(x, r.y, ' ', st);
             s.put(r.x + 5, r.y, ' ', st);
         }
-    }
-
-    // ── bar ─────────────────────────────────────────────────────────────────
-
-    fn draw_bar(&mut self, s: &mut Buffer) {
-        let th = self.th.clone();
-        let y = if self.cfg.bar == "bottom" { s.h - 1 } else { 0 };
-        let mut hits = vec![];
-        s.fill(Rect::new(0, y, s.w, 1), th.surface);
-        let logo = " TUI ";
-        s.text(0, y, logo, Style::fg(th.on(th.accent)).on(th.accent).bold());
-        hits.push((Rect::new(0, y, 5, 1), Hit::Cmd(Cmd::Launcher)));
-        if self.window_mode {
-            hints(s, 7, y, s.w - 8, &[("Arrows", "move"), ("Shift+Arrows", "resize"), ("HJKL", "snap"), ("M", "maximise"), ("Tab", "next"), ("1-9", "send"), ("Enter", "done")], &th);
-            self.hits = hits;
-            return;
-        }
-        let mut x = 6;
-        for n in 0..self.cfg.workspaces {
-            let on = n == self.ws;
-            let used = self.windows.iter().any(|w| w.ws == n);
-            let st = if on { Style::fg(th.text).on(th.sel).bold() } else { Style::fg(if used { th.accent } else { th.muted }) };
-            s.text(x, y, &format!(" {} ", n + 1), st);
-            hits.push((Rect::new(x, y, 3, 1), Hit::Cmd(Cmd::Workspace(n))));
-            x += 3;
-        }
-        x += 1;
-
-        // Right side: the most useful first, dropped from the left when tight.
-        let st = self.sys.stats.lock().unwrap().clone();
-        let mut r = s.w - 1;
-        let room = s.w;
-        let f = if self.cfg.clock_24h { "%a %-d %b  %H:%M" } else { "%a %-d %b  %-I:%M %p" };
-        let clock = Local::now().format(if room < 70 { if self.cfg.clock_24h { "%H:%M" } else { "%-I:%M" } } else { f }).to_string();
-        let seg = |s: &mut Buffer, r: &mut i32, parts: &[(&str, Rgb, bool)], hit: Hit, hits: &mut Vec<(Rect, Hit)>| {
-            let w: i32 = parts.iter().map(|p| text_width(p.0)).sum();
-            let x0 = *r - w;
-            let mut x = x0;
-            for (t, c, bold) in parts {
-                let st = Style::fg(*c);
-                x = s.text(x, y, t, if *bold { st.bold() } else { st });
-            }
-            hits.push((Rect::new(x0 - 1, y, w + 2, 1), hit));
-            *r = x0 - 3;
-        };
-        seg(s, &mut r, &[(&clock, th.text, true)], Hit::Cmd(Cmd::App("calendar".into())), &mut hits);
-        if self.unread > 0 {
-            seg(s, &mut r, &[(&format!("({})", self.unread), th.warn, true)], Hit::Inbox, &mut hits);
-        } else if !self.notes.is_empty() && room >= 70 {
-            seg(s, &mut r, &[("( )", th.muted, false)], Hit::Inbox, &mut hits);
-        }
-        if let Some((p, ch)) = st.battery {
-            let c = if ch { th.good } else if p < 15 { th.bad } else if p < 30 { th.warn } else { th.text };
-            seg(s, &mut r, &[(if ch { "bat+ " } else { "bat " }, th.muted, false), (&format!("{p}%"), c, false)], Hit::Cmd(Cmd::PowerMenu), &mut hits);
-        }
-        if room >= 70
-            && let Some((v, m)) = st.volume {
-                let t = if m { "mute".to_string() } else { format!("{v}%") };
-                seg(s, &mut r, &[("vol ", th.muted, false), (&t, if m { th.muted } else { th.text }, false)], Hit::Volume, &mut hits);
-            }
-        if room >= 90 {
-            let nm = self.installed.bins.binary_search(&"nmtui".to_string()).is_ok();
-            let hit = Hit::Cmd(if nm { Cmd::Run("nmtui".into()) } else { Cmd::App("monitor".into()) });
-            match &st.net {
-                Some(n) => seg(s, &mut r, &[("net ", th.muted, false), (&ellipsize(n, 14), th.text, false)], hit, &mut hits),
-                None => seg(s, &mut r, &[("offline", th.muted, false)], hit, &mut hits),
-            }
-        }
-        if room >= 60 {
-            let m = st.mem_used as f32 / st.mem_total.max(1) as f32;
-            seg(s, &mut r, &[("mem ", th.muted, false), (&format!("{:.0}%", m * 100.0), if m > 0.9 { th.bad } else { th.text }, false)], Hit::Cmd(Cmd::App("monitor".into())), &mut hits);
-            let mut g: String = st.cpu_hist.iter().rev().take(8).map(|v| spark(v.max(0.08))).collect::<Vec<_>>().into_iter().rev().collect();
-            while g.chars().count() < 8 {
-                g.insert(0, spark(0.08));
-            }
-            seg(s, &mut r, &[("cpu ", th.muted, false), (&g, th.accent2, false), (&format!(" {:>3.0}%", st.cpu * 100.0), th.text, false)], Hit::Cmd(Cmd::App("monitor".into())), &mut hits);
-        }
-        if self.passthrough {
-            seg(s, &mut r, &[(" keys to program ", th.warn, true)], Hit::Cmd(Cmd::Passthrough), &mut hits);
-        }
-        if self.tiled[self.ws] {
-            seg(s, &mut r, &[("tiled", th.accent2, false)], Hit::Cmd(Cmd::Tile), &mut hits);
-        }
-
-        // Tasks share what is left in the middle.
-        let ids: Vec<usize> = (0..self.windows.len()).filter(|&i| self.windows[i].ws == self.ws).collect();
-        let space = r - x;
-        if !ids.is_empty() && space > 6 {
-            let w = (space / ids.len() as i32).clamp(6, 22);
-            for i in ids {
-                if x + w > r + 1 {
-                    s.put(x, y, '…', Style::fg(th.muted));
-                    break;
-                }
-                let (id, min, icon, title) = (self.windows[i].id, self.windows[i].min, self.windows[i].app.icon(), &self.windows[i].title);
-                let on = Some(id) == self.focus;
-                let q = Rect::new(x, y, w - 1, 1);
-                if on {
-                    s.tint(q, th.sel);
-                }
-                let fg = if on { th.text } else if min { th.border.mix(th.muted, 0.6) } else { th.muted };
-                s.text(x + 1, y, icon, Style::fg(if on { th.accent } else { fg }).bold());
-                let t = if min { format!("({title})") } else { title.clone() };
-                s.text_max(x + 4, y, w - 6, &t, Style::fg(fg));
-                hits.push((q, Hit::Task(id)));
-                x += w;
-            }
-        }
-        self.hits = hits;
     }
 
     // ── overlays ────────────────────────────────────────────────────────────

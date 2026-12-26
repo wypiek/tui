@@ -111,7 +111,7 @@ impl App for Monitor {
         "Monitor".into()
     }
     fn icon(&self) -> &'static str {
-        "/\\"
+        "▂▆"
     }
     fn size(&self) -> (i32, i32) {
         (104, 32)

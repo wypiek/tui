@@ -15,7 +15,7 @@ glass = 0                   # window transparency in percent, up to 60
 animations = true
 splash = true
 
-desktop_icons = true
+desktop_icons = false       # a short list of apps on the desktop
 desktop_clock = true
 clock_24h = true
 

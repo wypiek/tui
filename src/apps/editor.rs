@@ -452,7 +452,7 @@ impl App for Editor {
         if self.t.dirty() { format!("{n} *") } else { n }
     }
     fn icon(&self) -> &'static str {
-        "=|"
+        "≡/"
     }
     fn size(&self) -> (i32, i32) {
         (88, 28)

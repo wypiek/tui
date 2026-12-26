@@ -50,7 +50,7 @@ fn rows(tab: usize) -> Vec<Row> {
             r("workspaces", "Workspaces", "How many to keep", Kind::Num(1, 9, 1)),
             r("tiling", "Tile by default", "New workspaces arrange windows for you", Kind::Flag),
             r("gap", "Tile gap", "Cells between tiled windows", Kind::Num(0, 4, 1)),
-            r("desktop_icons", "Desktop icons", "Launch apps with the mouse", Kind::Flag),
+            r("desktop_icons", "Desktop apps", "A short list of apps on the desktop", Kind::Flag),
             r("desktop_clock", "Desktop clock", "The large clock on an empty desktop", Kind::Flag),
             r("wallpaper_fps", "Wallpaper speed", "Frames per second. 0 holds it still, which suits slow links", Kind::Num(0, 30, 2)),
         ],
@@ -148,7 +148,7 @@ impl App for Settings {
         "Settings".into()
     }
     fn icon(&self) -> &'static str {
-        "{}"
+        "╧╤"
     }
     fn size(&self) -> (i32, i32) {
         (82, 24)

@@ -109,21 +109,20 @@ pub struct Builtin {
     pub id: &'static str,
     pub name: &'static str,
     pub desc: &'static str,
+    /// Two cells wide.
     pub icon: &'static str,
-    /// Three-row pictogram for the desktop.
-    pub art: [&'static str; 3],
 }
 
 pub const BUILTIN: &[Builtin] = &[
-    Builtin { id: "terminal", name: "Terminal", desc: "A shell in a window", icon: ">_", art: [".-----.", "|>_   |", "'-----'"] },
-    Builtin { id: "files", name: "Files", desc: "Browse, preview and organise files", icon: "[]", art: [".--.___", "|     |", "'-----'"] },
-    Builtin { id: "editor", name: "Editor", desc: "Write text and code", icon: "=|", art: [".----. ", "|=== |/", "'----/ "] },
-    Builtin { id: "monitor", name: "Monitor", desc: "Processor, memory and processes", icon: "/\\", art: [".-----.", "|_/\\_/|", "'-----'"] },
-    Builtin { id: "calendar", name: "Calendar", desc: "Month view and clock", icon: "31", art: [".-+-+-.", "| 31  |", "'-----'"] },
-    Builtin { id: "calculator", name: "Calculator", desc: "Expressions, history and variables", icon: "+=", art: [".-----.", "|+-x= |", "'-----'"] },
-    Builtin { id: "settings", name: "Settings", desc: "Themes, wallpaper and behaviour", icon: "{}", art: [" -o--- ", " ---o- ", " --o-- "] },
-    Builtin { id: "snake", name: "Snake", desc: "Eat, grow, do not bite yourself", icon: "~o", art: [" .---. ", " '--. *", " ---' "] },
-    Builtin { id: "help", name: "Help", desc: "Getting started and every shortcut", icon: "??", art: [".-----.", "|  ?  |", "'-----'"] },
+    Builtin { id: "terminal", name: "Terminal", desc: "A shell in a window", icon: ">_" },
+    Builtin { id: "files", name: "Files", desc: "Browse, preview and organise files", icon: "~/" },
+    Builtin { id: "editor", name: "Editor", desc: "Write text and code", icon: "≡/" },
+    Builtin { id: "monitor", name: "Monitor", desc: "Processor, memory and processes", icon: "▂▆" },
+    Builtin { id: "calendar", name: "Calendar", desc: "Month view and clock", icon: "31" },
+    Builtin { id: "calculator", name: "Calculator", desc: "Expressions, history and variables", icon: "+=" },
+    Builtin { id: "settings", name: "Settings", desc: "Themes, wallpaper and behaviour", icon: "╧╤" },
+    Builtin { id: "snake", name: "Snake", desc: "Eat, grow, do not bite yourself", icon: "~o" },
+    Builtin { id: "help", name: "Help", desc: "Getting started and every shortcut", icon: " ?" },
 ];
 
 /// Create a built-in app that needs no arguments. `terminal` is made by the shell.
