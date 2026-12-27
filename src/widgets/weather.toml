@@ -1,0 +1,6 @@
+about = "The weather where you are, from wttr.in, which sees your address. Click for the forecast"
+needs = "curl"
+every = "30m"
+# For another place, put its name before the question mark: wttr.in/Paris?format=...
+command = "curl -fsS --max-time 20 'https://wttr.in/?format=%C+%t'"
+click = "run curl -sS --max-time 20 https://wttr.in"

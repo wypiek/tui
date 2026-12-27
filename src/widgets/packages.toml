@@ -1,0 +1,10 @@
+about = "How many updates your system has waiting. Shows nothing when there are none"
+every = "1h"
+command = '''
+if command -v checkupdates >/dev/null; then n=$(checkupdates 2>/dev/null | wc -l)
+elif command -v apt-get >/dev/null; then n=$(apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null | grep -c '^Inst')
+elif command -v dnf >/dev/null; then n=$(dnf -q --cacheonly check-update 2>/dev/null | grep -cE '^[^ ]+\.[^ ]+ +[^ ]+ +[^ ]+ *$')
+else echo "This needs apt, dnf, or checkupdates from pacman-contrib" >&2; exit 1
+fi
+if [ "$n" -eq 1 ]; then echo "1 update"; elif [ "$n" -gt 1 ]; then echo "$n updates"; fi
+'''

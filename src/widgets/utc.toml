@@ -1,0 +1,4 @@
+about = "The time in UTC. Edit it for any other place"
+every = "5s"
+# A city works too: TZ=Asia/Tokyo date '+Tokyo %H:%M'
+command = "TZ=UTC date '+UTC %H:%M'"

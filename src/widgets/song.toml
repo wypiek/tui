@@ -1,0 +1,9 @@
+about = "What is playing. Click to pause, scroll to change the song"
+needs = "playerctl"
+command = '''
+playerctl --follow metadata --format '{{lc(status)}} {{artist}} - {{title}}' |
+  sed -u -e 's/^playing //' -e 's/^paused /paused: /' -e 's/^stopped .*//' -e 's/^\(paused: \)\{0,1\} - /\1/'
+'''
+click = "exec playerctl play-pause"
+up = "exec playerctl previous"
+down = "exec playerctl next"

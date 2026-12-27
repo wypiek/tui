@@ -11,6 +11,7 @@ mod icons;
 mod ipc;
 mod keys;
 mod render;
+mod runner;
 mod session;
 mod shell;
 mod syntax;
@@ -19,6 +20,7 @@ mod theme;
 mod ui;
 mod update;
 mod wallpaper;
+mod widget;
 
 use crossterm::event::{DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
 use crossterm::{execute, terminal};
@@ -38,16 +40,22 @@ Usage:
   tui theme             list themes, and where yours are kept
   tui theme new NAME [FROM]   start a theme of your own
   tui theme add FILE|URL      add one someone made, base16 schemes included
+  tui widget            list bar widgets, and where yours are kept
+  tui widget on|off NAME      put one in the bar, or take it out
+  tui widget new NAME         start a widget of your own
+  tui widget add FILE|URL     add one someone made, after showing it to you
+  tui widget test NAME        run one once and see what it does
 
 Commands for ctl:
   open APP|PATH         terminal, files, editor, monitor, calendar, calculator,
-                        settings, themes, snake, help, or any path
+                        settings, themes, widgets, snake, help, or any path
   edit PATH             open in the editor
   run COMMAND           run in a new terminal window
   exec COMMAND          start a graphical or background program
   notify TITLE [BODY]   show a notification (--urgent to insist)
   theme NAME|next|prev
   wallpaper NAME|next|prev
+  widget on|off|refresh NAME
   set KEY VALUE         change a setting, as in config.toml
   workspace N|next|prev, send N
   windows               list windows; activate ID brings one forward
@@ -55,7 +63,7 @@ Commands for ctl:
   volume +5|-5|mute, brightness +5|-5
   lock, screensaver, suspend, reboot, shutdown, logout
   restart               start again with the same windows
-  reload                read config.toml and your themes again
+  reload                read config.toml and your themes and widgets again
 
 Settings live in ~/.config/tui/config.toml.
 ";
@@ -104,6 +112,7 @@ fn main() {
         Some("-V" | "--version") => return println!("tui {}", update::VERSION),
         Some("update") => std::process::exit(update::cli(&args[1..])),
         Some("theme") => std::process::exit(theme_cli(&args[1..])),
+        Some("widget") => std::process::exit(widget_cli(&args[1..])),
         Some("ctl") => std::process::exit(if args.len() > 1 {
             ipc::client(args[1..].to_vec())
         } else {
@@ -167,19 +176,108 @@ fn theme_cli(args: &[String]) -> i32 {
     }
 }
 
-fn theme_add(from: &str) -> Result<String, String> {
-    let s = if from.starts_with("https://") || from.starts_with("http://") {
-        update::fetch(from)?
+/// A file, or a web address.
+fn read(from: &str) -> Result<String, String> {
+    if from.starts_with("https://") || from.starts_with("http://") {
+        update::fetch(from)
     } else {
-        std::fs::read_to_string(from).map_err(|e| format!("{from}: {e}"))?
+        std::fs::read_to_string(from).map_err(|e| format!("{from}: {e}"))
+    }
+}
+
+/// The name in a path or a web address, without its folder and ending.
+fn stem(from: &str) -> &str {
+    let file = from.split(['?', '#']).next().unwrap_or(from).rsplit('/').next().unwrap_or("");
+    file.rsplit_once('.').map_or(file, |x| x.0)
+}
+
+/// `tui widget …`. Returns the exit code.
+fn widget_cli(args: &[String]) -> i32 {
+    let (cfg, errs) = config::Config::load();
+    let r = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] | ["list"] => {
+            errs.iter().for_each(|e| eprintln!("tui: {e}"));
+            for w in widget::all() {
+                println!("{} {:<12} {}{}", if cfg.widgets.contains(&w.name) { "*" } else { " " }, w.name, w.about, if w.own { "  (yours)" } else { "" });
+            }
+            eprintln!("\n* is in the bar. Yours are kept in {}", widget::dir().display());
+            Ok(())
+        }
+        [what @ ("on" | "off"), name] => widget_put(&cfg, name, what == "on"),
+        ["new", name] => widget::blank(name).map(|n| println!("Saved {}\nEdit it, then: tui widget on {n}", widget::file(&n).display())),
+        ["add", from] => widget_add(&cfg, from),
+        ["test", name] => widget_test(name),
+        _ => {
+            eprintln!("tui: use tui widget, or tui widget on|off|new|add|test NAME");
+            return 2;
+        }
     };
+    match r {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("tui: {e}");
+            1
+        }
+    }
+}
+
+fn widget_put(cfg: &config::Config, name: &str, on: bool) -> Result<(), String> {
+    if on && widget::get(name).is_none() {
+        return Err(format!("no widget `{name}`; tui widget lists them"));
+    }
+    if ipc::running().is_some() {
+        let r = ipc::client(vec!["widget".into(), if on { "on" } else { "off" }.into(), name.into()]);
+        return if r == 0 { Ok(()) } else { Err("the bar did not change".into()) };
+    }
+    let mut v = cfg.widgets.clone();
+    if !on {
+        v.retain(|n| n != name);
+    } else if !v.iter().any(|n| n == name) {
+        v.push(name.into());
+    }
+    config::Config::save_list("widgets", &v)
+}
+
+fn widget_add(cfg: &config::Config, from: &str) -> Result<(), String> {
+    let s = read(from)?;
+    let (_, errs) = widget::Widget::parse("new", &s).map_err(|e| format!("{from} is not a widget: {e}"))?;
+    // A file must not be able to hide what it does behind control codes.
+    println!("{}\n", s.trim_end().chars().map(|c| if c == '\n' || c == '\t' || !(c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')) { c.to_string() } else { c.escape_unicode().to_string() }).collect::<String>());
+    errs.iter().for_each(|e| eprintln!("tui: {e}"));
+    print!("This runs with your account, whenever TUI does. Add it? [y/N] ");
+    let _ = std::io::Write::flush(&mut stdout());
+    let mut a = String::new();
+    let _ = std::io::stdin().read_line(&mut a);
+    if !matches!(a.trim().to_lowercase().as_str(), "y" | "yes") {
+        println!("Not added.");
+        return Ok(());
+    }
+    let n = widget::create(stem(from), &s)?;
+    println!("Saved {}", widget::file(&n).display());
+    widget_put(cfg, &n, true)
+}
+
+fn widget_test(name: &str) -> Result<(), String> {
+    let w = widget::get(name).ok_or_else(|| format!("no widget `{name}`; tui widget lists them"))?;
+    let t = std::time::Instant::now();
+    let end = runner::test(&w, &mut |l| println!("{l}{}", if l.contains('\x1b') { "\x1b[0m" } else { "" }));
+    match end.error {
+        Some(e) => Err(e),
+        None => {
+            eprintln!("It took {:.1} s, and runs again {} s after that.", t.elapsed().as_secs_f32(), w.every.as_secs());
+            Ok(())
+        }
+    }
+}
+
+fn theme_add(from: &str) -> Result<String, String> {
+    let s = read(from)?;
     let (d, errs) = theme::Draft::parse(&s).map_err(|e| format!("{from} is not a theme: {e}"))?;
     errs.iter().for_each(|e| eprintln!("tui: {e}"));
     if let Some(t) = theme::trouble(&d.theme()) {
         eprintln!("tui: {t}");
     }
-    let file = from.split(['?', '#']).next().unwrap_or(from).rsplit('/').next().unwrap_or("");
-    theme::create(file.rsplit_once('.').map_or(file, |x| x.0), &d)
+    theme::create(stem(from), &d)
 }
 
 /// Run the newest copy of this program in this one's place.

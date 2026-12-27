@@ -176,6 +176,47 @@ can set, and [docs/themes.md](docs/themes.md) has their names.
 `tui theme add` also takes [base16](https://github.com/tinted-theming/schemes)
 schemes as they are, and there are hundreds of those.
 
+## Put things in the bar
+
+Open Settings and go to Bar, or press `Ctrl+Space` and type "bar widgets". Turn
+these on and off with Enter:
+
+| Widget | What it shows | A click |
+|---|---|---|
+| `song` | what is playing, using `playerctl` | pauses; scroll to change the song |
+| `weather` | the weather where you are, from [wttr.in](https://wttr.in), which sees your address | shows the forecast |
+| `todo` | the first line of `~/todo.txt` | opens it |
+| `disk` | free space | opens your home folder |
+| `packages` | how many system updates are waiting | |
+| `address` | this computer's address on your network | copies it |
+| `utc` | the time somewhere else | |
+
+None are on until you turn them on. When the bar gets crowded, the ones on the
+right make way first.
+
+A widget is one small file in `~/.config/tui/widgets`. It names a command, and the
+bar shows what the command prints:
+
+```toml
+about = "Unread mail"
+command = "ls ~/Mail/inbox/new | wc -l"
+every = "1m"
+click = "run mutt"
+```
+
+Press `N` on the Bar page to start one, or `E` to change one that is there.
+[docs/widgets.md](docs/widgets.md) has the rest, and some to copy.
+
+| | |
+|---|---|
+| `tui widget` | list them |
+| `tui widget on NAME` | put one in the bar; `off` takes it out |
+| `tui widget add FILE` | add one someone sent you; a web address works too |
+| `tui widget test NAME` | run one once and see what it does |
+
+A widget can do anything you can, so `tui widget add` shows you the file and asks
+first.
+
 ## Make it yours
 
 Use the Settings app, or edit `~/.config/tui/config.toml`.
@@ -232,6 +273,7 @@ cargo clippy --all-targets -- -D warnings
 | `src/apps` | one file per app |
 | `src/wallpaper.rs`, `src/theme.rs` | the scenes and the colours |
 | `src/session.rs`, `src/update.rs` | remembering windows, and getting new versions |
+| `src/widget.rs`, `src/runner.rs`, `src/widgets` | the bar's widgets, and running them |
 | `src/render.rs` | turns each frame into the fewest bytes that change the screen |
 | `site` | the web page, with the desktop itself running in it |
 

@@ -2,6 +2,13 @@
 
 The newest section is what `tui update` shows, so keep it short and plain.
 
+## 0.3.0
+
+- Widgets for the bar: the song playing, the weather, your to-do list, free space,
+  waiting system updates and more. Turn them on in Settings, on the new Bar page.
+- Make your own widget: a small file that runs a command and shows what it prints.
+- `tui widget add` takes a widget someone else made, and shows it to you first.
+
 ## 0.2.0
 
 - Your windows come back. TUI remembers what was open, where, and in which folder.

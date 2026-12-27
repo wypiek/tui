@@ -51,6 +51,8 @@ pub struct Config {
     pub screensaver: String,
     pub apps: Vec<UserApp>,
     pub autostart: Vec<String>,
+    /// Widgets in the bar, left to right.
+    pub widgets: Vec<String>,
     pub keys: HashMap<Chord, Cmd>,
 }
 
@@ -137,6 +139,7 @@ impl Default for Config {
             screensaver: "warp".into(),
             apps: vec![],
             autostart: vec![],
+            widgets: vec![],
             keys: default_keys(),
         }
     }
@@ -161,8 +164,9 @@ pub fn state_dir() -> PathBuf {
 impl Config {
     /// Load the config, returning readable problems alongside it.
     pub fn load() -> (Config, Vec<String>) {
-        // Your themes first, since the settings may name one.
+        // Your themes and widgets first, since the settings may name them.
         let mut errs = crate::theme::scan();
+        errs.extend(crate::widget::scan());
         let (c, e) = match std::fs::read_to_string(path()) {
             Ok(s) => Self::from_toml(&s),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::default(), vec![]),
@@ -192,6 +196,14 @@ impl Config {
                 ("autostart", v) => match v.try_into::<Vec<String>>() {
                     Ok(a) => c.autostart = a,
                     Err(e) => errs.push(format!("autostart: {}", e.message())),
+                },
+                ("widgets", v) => match v.try_into::<Vec<String>>() {
+                    Ok(a) => {
+                        errs.extend(a.iter().filter(|n| crate::widget::get(n).is_none()).map(|n| format!("widgets: there is none called {n}")));
+                        // One of each. Unknown ones stay, in case the file turns up.
+                        a.into_iter().for_each(|n| if !c.widgets.contains(&n) { c.widgets.push(n) });
+                    }
+                    Err(e) => errs.push(format!("widgets: {}", e.message())),
                 },
                 ("keys", toml::Value::Table(keys)) => {
                     for (k, v) in keys {
@@ -273,6 +285,18 @@ impl Config {
 
     /// Persist one setting without disturbing the rest of the file.
     pub fn save(key: &str, v: &str) -> Result<(), String> {
+        Self::write(key, match v {
+            "true" => true.into(),
+            "false" => false.into(),
+            _ => v.parse::<i64>().map(toml_edit::Value::from).unwrap_or_else(|_| v.into()),
+        })
+    }
+
+    pub fn save_list(key: &str, v: &[String]) -> Result<(), String> {
+        Self::write(key, toml_edit::Value::Array(v.iter().map(String::as_str).collect()))
+    }
+
+    fn write(key: &str, v: toml_edit::Value) -> Result<(), String> {
         let p = path();
         let old = match std::fs::read_to_string(&p) {
             Ok(s) => s,
@@ -288,13 +312,8 @@ impl Config {
     }
 }
 
-fn edit_toml(old: &str, key: &str, v: &str) -> Result<String, String> {
+fn edit_toml(old: &str, key: &str, mut val: toml_edit::Value) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = old.parse().map_err(|_| "config.toml has a syntax error; fix it before changing settings".to_string())?;
-    let mut val = match v {
-        "true" => toml_edit::Value::from(true),
-        "false" => toml_edit::Value::from(false),
-        _ => v.parse::<i64>().map(toml_edit::Value::from).unwrap_or_else(|_| toml_edit::Value::from(v)),
-    };
     if let Some(toml_edit::Item::Value(o)) = doc.get(key) {
         *val.decor_mut() = o.decor().clone();
     }
@@ -325,12 +344,14 @@ mod tests {
     #[test]
     fn saving_keeps_comments_and_tables() {
         let src = "# mine\ntheme = \"dusk\" # nice\n\n[keys]\n\"alt+z\" = \"lock\"\n";
-        let out = edit_toml(src, "theme", "nord").unwrap();
+        let out = edit_toml(src, "theme", "nord".into()).unwrap();
         assert!(out.contains("# mine") && out.contains("theme = \"nord\" # nice"), "{out}");
-        let out = edit_toml(&out, "gap", "2").unwrap();
+        let out = edit_toml(&out, "gap", 2.into()).unwrap();
+        let out = edit_toml(&out, "widgets", toml_edit::Value::Array(["utc", "disk"].into_iter().collect())).unwrap();
         let (c, e) = Config::from_toml(&out);
         assert!(e.is_empty(), "{e:?}\n{out}");
         assert_eq!((c.gap, c.theme.as_str()), (2, "nord"));
+        assert_eq!(c.widgets, ["utc", "disk"]);
         assert!(c.keys.contains_key(&Chord::parse("alt+z").unwrap()));
     }
 

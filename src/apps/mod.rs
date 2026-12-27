@@ -141,6 +141,7 @@ pub fn create(id: &str, wake: &Waker) -> Option<Box<dyn App>> {
         "calendar" => Box::new(calendar::Calendar::new()),
         "calculator" => Box::new(calculator::Calculator::new()),
         "settings" => Box::new(settings::Settings::new()),
+        "widgets" => Box::new(settings::Settings::bar()),
         "themes" => Box::new(themer::Themer::new()),
         "snake" => Box::new(snake::Snake::new()),
         "help" => Box::new(help::Help::new(0)),

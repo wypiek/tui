@@ -14,6 +14,7 @@ use crate::gfx::*;
 use crate::keys::Chord;
 use crate::render::Renderer;
 use crate::session::{self, Session};
+use crate::widget;
 use crate::sys::{self, Sys};
 use crate::theme::{self, Theme};
 use crate::wallpaper::Wallpaper;
@@ -116,6 +117,7 @@ enum Hit {
     Task(u32),
     Volume,
     Inbox,
+    Widget(String),
 }
 
 struct Click {
@@ -187,6 +189,7 @@ pub struct Desktop {
     saved_at: f64,
     /// Theme files as last read, and when they were last looked at.
     themes: ([Option<std::time::SystemTime>; 2], f64),
+    widgets: Vec<(PathBuf, Option<std::time::SystemTime>)>,
     update_at: f64,
 }
 
@@ -195,6 +198,7 @@ pub fn run(rend: Renderer, size: (i32, i32), rx: Receiver<Msg>, tx: Sender<Msg>,
     let mut d = start(rend, size, tx, open, back);
     let r = d.main(rx);
     d.remember();
+    widget::stop();
     r.map(|_| d.restart)
 }
 
@@ -268,6 +272,7 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
         saved: Session::default(),
         saved_at: 0.0,
         themes: (theme::stamp(&cfg.theme), 0.0),
+        widgets: widget::stamp(),
         update_at: -1e9,
         splash_until: if cfg.splash && cfg.animations && open.is_empty() && !back { 1.7 } else { 0.0 },
         cfg,
@@ -283,6 +288,7 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
     for e in errs {
         d.notify("Check your settings", &e, true);
     }
+    widget::sync(&d.cfg.widgets, &d.wake);
     let restored = d.claim.is_some() && (d.cfg.restore || back) && d.restore();
     for c in d.cfg.autostart.clone() {
         match Cmd::parse(&c) {
@@ -380,7 +386,7 @@ impl Desktop {
         !seen.is_empty()
     }
 
-    /// Notice theme files changed by an editor, the theme maker or `tui theme`.
+    /// Notice theme and widget files changed by an editor, the theme maker or `tui theme`.
     fn watch_themes(&mut self) {
         let now = self.now();
         if now - self.themes.1 < 0.8 {
@@ -394,6 +400,32 @@ impl Desktop {
             self.retheme();
         }
         self.themes = (s, now);
+        let w = widget::stamp();
+        if w != self.widgets {
+            for e in widget::scan() {
+                self.notify("Check your widget", &e, true);
+            }
+            self.rewidget();
+        }
+    }
+
+    /// Bring the bar in line with the settings and the widget files.
+    fn rewidget(&mut self) {
+        self.widgets = widget::stamp();
+        widget::sync(&self.cfg.widgets, &self.wake);
+        self.windows.iter_mut().for_each(|w| w.dirty = true);
+        self.dirty = true;
+    }
+
+    /// Change which widgets are in the bar, and remember it.
+    fn set_widgets(&mut self, v: Vec<String>) {
+        if v != self.cfg.widgets {
+            self.cfg.widgets = v;
+            if let Err(e) = Config::save_list("widgets", &self.cfg.widgets) {
+                self.notify("Widgets not saved", &e, true);
+            }
+        }
+        self.rewidget();
     }
 
     fn retheme(&mut self) {
@@ -921,6 +953,10 @@ impl Desktop {
                 self.terminal(String::new(), d);
             }
             Cmd::App(a) => {
+                if a == "widgets"
+                    && let Some(id) = self.windows.iter().find(|w| w.app.title() == "Settings").map(|w| w.id) {
+                        self.close(id);
+                    }
                 // One of each is plenty for these.
                 if matches!(a.as_str(), "settings" | "monitor" | "calendar" | "help" | "themes") {
                     let n = apps::BUILTIN.iter().find(|b| b.id == a).map(|b| b.name).unwrap_or("");
@@ -1096,6 +1132,46 @@ impl Desktop {
                     Err(e) => self.notify("Theme not deleted", &e, true),
                 }
             }
+            Cmd::Widget(n, on) => {
+                let mut v = self.cfg.widgets.clone();
+                v.retain(|x| *x != n);
+                if on {
+                    // Turning on one that is on already leaves it where it is.
+                    let at = self.cfg.widgets.iter().position(|x| *x == n).unwrap_or(v.len());
+                    v.insert(at, n);
+                }
+                self.set_widgets(v);
+            }
+            Cmd::WidgetMove(n, by) => {
+                let mut v = self.cfg.widgets.clone();
+                if let Some(i) = v.iter().position(|x| *x == n) {
+                    let to = (i as i32 + by).clamp(0, v.len() as i32 - 1) as usize;
+                    let x = v.remove(i);
+                    v.insert(to, x);
+                    self.set_widgets(v);
+                }
+            }
+            Cmd::WidgetRefresh(n) => widget::refresh(&n, std::time::Duration::ZERO),
+            Cmd::WidgetNew => match widget::blank("mine") {
+                Ok(n) => {
+                    self.edit(widget::file(&n));
+                    self.run_cmd(Cmd::Widget(n, true));
+                }
+                Err(e) => self.notify("Widget not made", &e, true),
+            },
+            Cmd::WidgetEdit(n) => match widget::adopt(&n) {
+                Ok(p) => {
+                    self.rewidget();
+                    self.edit(p);
+                }
+                Err(e) => self.notify("Widget not opened", &e, true),
+            },
+            Cmd::WidgetDrop(n) => match widget::remove(&n) {
+                // Without your copy, one of ours is itself again.
+                Ok(()) if widget::get(&n).is_some() => self.rewidget(),
+                Ok(()) => self.run_cmd(Cmd::Widget(n, false)),
+                Err(e) => self.notify("Widget not deleted", &e, true),
+            },
             Cmd::Restart => {
                 self.restart = true;
                 self.power(Power::Logout, false);
@@ -1192,6 +1268,7 @@ impl Desktop {
                 let t = self.cfg.theme.clone();
                 self.border = border_style(&self.cfg.border);
                 self.set("theme", &t, false);
+                self.rewidget();
                 let ok = errs.is_empty();
                 errs.into_iter().for_each(|e| self.notify("Check your settings", &e, true));
                 if ok {

@@ -1,0 +1,4 @@
+about = "The first line of ~/todo.txt. Click to edit it"
+every = "5s"
+command = "grep -m1 . ~/todo.txt 2>/dev/null || echo 'nothing to do'"
+click = "edit ~/todo.txt"

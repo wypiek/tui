@@ -59,21 +59,25 @@ fn handle(mut s: UnixStream, tx: Sender<Msg>) -> std::io::Result<()> {
     }
 }
 
-/// Client side. Returns the process exit code.
-pub fn client(mut args: Vec<String>) -> i32 {
-    // Outside the desktop, talk to the newest session.
-    let path = std::env::var_os("TUI_SOCKET").map(PathBuf::from).or_else(|| {
+/// The desktop to talk to: the one we are in, or the newest.
+pub fn running() -> Option<PathBuf> {
+    std::env::var_os("TUI_SOCKET").map(PathBuf::from).or_else(|| {
         let mut v: Vec<PathBuf> = std::fs::read_dir(runtime_dir()).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "sock")).collect();
         v.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
         v.into_iter().rev().find(|p| UnixStream::connect(p).is_ok())
-    });
+    })
+}
+
+/// Client side. Returns the process exit code.
+pub fn client(mut args: Vec<String>) -> i32 {
+    let path = running();
     let Some(path) = path else {
         eprintln!("tui: no desktop is running");
         return 1;
     };
     // Paths are relative to the caller, not to the desktop.
     if args.len() == 2 && matches!(args[0].as_str(), "open" | "edit") {
-        let app = args[0] == "open" && crate::apps::BUILTIN.iter().any(|a| a.id == args[1]) && !std::path::Path::new(&args[1]).exists();
+        let app = args[0] == "open" && (args[1] == "widgets" || crate::apps::BUILTIN.iter().any(|a| a.id == args[1])) && !std::path::Path::new(&args[1]).exists();
         if !app {
             args[1] = std::path::absolute(&args[1]).map(|p| p.display().to_string()).unwrap_or_else(|_| args[1].clone());
         }

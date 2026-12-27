@@ -130,6 +130,14 @@ impl Desktop {
         let faint = group.mix(th.muted, 0.45);
         const GRAPH: usize = 8;
         const GAUGE: usize = 6;
+        for (i, n) in self.cfg.widgets.iter().enumerate() {
+            let Some(w) = crate::widget::get(n) else { continue };
+            let bits: Vec<Bit> = crate::widget::state(n).map(|s| crate::widget::pieces(&s.line, w.width, th)).unwrap_or_default().into_iter().map(|(t, st)| bit(t, st)).collect();
+            if !bits.is_empty() {
+                // You chose these, so they outlast the measurements, the first one longest.
+                items.push((99 - i.min(90) as u8, bits, Hit::Widget(n.clone())));
+            }
+        }
         items.push((2, vec![bit("cpu ", dim), bit(" ".repeat(GRAPH), plain), bit(format!("{:>4.0}%", st.cpu * 100.0), plain)], monitor()));
         let mem = st.mem_used as f32 / st.mem_total.max(1) as f32;
         items.push((1, vec![bit("mem ", dim), bit(" ".repeat(GAUGE), plain), bit(format!("{:>4.0}%", mem * 100.0), plain)], monitor()));
@@ -145,11 +153,11 @@ impl Desktop {
         ));
         if let Some((v, m)) = st.volume {
             let t = if m { "vol off".into() } else { format!("{v}%") };
-            items.push((3, if m { vec![bit(t, dim)] } else { vec![bit("vol ", dim), bit(t, plain)] }, Hit::Volume));
+            items.push((100, if m { vec![bit(t, dim)] } else { vec![bit("vol ", dim), bit(t, plain)] }, Hit::Volume));
         }
         if let Some((p, ch)) = st.battery {
             let c = if ch { th.good } else if p < 15 { th.bad } else if p < 30 { th.warn } else { th.text };
-            items.push((4, vec![bit(if ch { "bat+ " } else { "bat " }, dim), bit(format!("{p}%"), Style::fg(c))], Hit::Cmd(Cmd::PowerMenu)));
+            items.push((101, vec![bit(if ch { "bat+ " } else { "bat " }, dim), bit(format!("{p}%"), Style::fg(c))], Hit::Cmd(Cmd::PowerMenu)));
         }
         const GAP: i32 = 3;
         let size = |v: &[(u8, Vec<Bit>, Hit)]| v.iter().map(|i| width(&i.1) + GAP).sum::<i32>() - GAP + 4;
@@ -170,7 +178,7 @@ impl Desktop {
                 if self.over(r) {
                     s.fill(r, lit);
                 }
-                let label = bits[0].text.clone();
+                let label = if matches!(hit, Hit::Widget(_)) { String::new() } else { bits[0].text.clone() };
                 for b in &bits {
                     x = s.text(x, y, &b.text, b.st);
                 }

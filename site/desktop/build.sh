@@ -10,7 +10,7 @@ real = pathlib.Path('../../src/sys.rs').read_text()
 types = real[real.index('#[derive(Clone, Debug, Default)]\npub struct Proc'):real.index('#[derive(Clone)]\npub struct Sys')]
 human = real[real.index('pub fn human('):real.index('#[cfg(test)]')]
 pathlib.Path('gen/sys.rs').write_text(pathlib.Path('web/sys.rs').read_text().replace('@TYPES@', types).replace('@HUMAN@', human))
-for a, b in (('render.rs', 'render.rs'), ('auth.rs', 'auth.rs'), ('web.rs', 'web.rs'), ('lib.rs', 'lib.rs'), ('update.rs', 'update.rs'), ('terminal.rs', 'apps/terminal.rs')):
+for a, b in (('render.rs', 'render.rs'), ('auth.rs', 'auth.rs'), ('web.rs', 'web.rs'), ('lib.rs', 'lib.rs'), ('update.rs', 'update.rs'), ('runner.rs', 'runner.rs'), ('terminal.rs', 'apps/terminal.rs')):
     pathlib.Path('gen', b).write_text(pathlib.Path('web', a).read_text())
 
 def edit(name, *pairs):

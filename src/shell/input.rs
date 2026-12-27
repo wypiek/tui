@@ -534,6 +534,41 @@ impl Desktop {
                 self.toasts.clear();
                 self.dirty = true;
             }
+            Hit::Widget(n) => {
+                let Some(w) = crate::widget::get(&n) else { return };
+                let act = match scroll {
+                    1 => w.up.clone(),
+                    -1 => w.down.clone(),
+                    _ if left => match w.click.clone() {
+                        Some(crate::widget::Click::Cmd(c)) => Some(c),
+                        Some(crate::widget::Click::Copy) => {
+                            let s = crate::widget::state(&n).map(|s| s.line).unwrap_or_default();
+                            let s: String = crate::widget::pieces(&s, 999, &self.th).into_iter().map(|p| p.0).collect();
+                            self.notify("Copied", &s, false);
+                            Some(Cmd::Copy(s))
+                        }
+                        None => Some(Cmd::WidgetRefresh(n.clone())),
+                    },
+                    _ => None,
+                };
+                if let Some(c) = act {
+                    self.run_cmd(c);
+                    // What it did may change what there is to show.
+                    crate::widget::refresh(&n, std::time::Duration::from_millis(400));
+                } else if m.kind == MouseEventKind::Down(MouseButton::Right) {
+                    let y = if self.cfg.bar == "bottom" { self.screen.h - 6 } else { 1 };
+                    self.popup(
+                        m.column as i32,
+                        y,
+                        vec![
+                            ("Refresh".into(), Cmd::WidgetRefresh(n.clone())),
+                            ("Edit".into(), Cmd::WidgetEdit(n.clone())),
+                            ("Take out of the bar".into(), Cmd::Widget(n, false)),
+                            ("All widgets".into(), Cmd::App("widgets".into())),
+                        ],
+                    );
+                }
+            }
             Hit::Task(id) if left => {
                 if self.focus == Some(id) {
                     self.run_cmd(Cmd::Minimize);

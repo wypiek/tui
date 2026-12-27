@@ -44,7 +44,7 @@
 <p>tui - a desktop environment made of text</p>
 
 <h2>Synopsis</h2>
-<p><b>tui</b> [<u>file</u> ...]<br><b>tui ctl</b> <u>command</u><br><b>tui update</b><br><b>tui theme</b> [<b>new</b> <u>name</u> | <b>add</b> <u>file</u>]</p>
+<p><b>tui</b> [<u>file</u> ...]<br><b>tui ctl</b> <u>command</u><br><b>tui update</b><br><b>tui theme</b> [<b>new</b> <u>name</u> | <b>add</b> <u>file</u>]<br><b>tui widget</b> [<b>on</b> | <b>off</b> | <b>new</b> | <b>add</b> | <b>test</b> <u>name</u>]</p>
 
 <h2 id="install">Install</h2>
 <div class="cmd"><code id="cmd">curl -fsSL https://raw.githubusercontent.com/wypiek/tui/HEAD/site/install.sh | sh</code> <button id="copy">[copy]</button></div>
@@ -96,6 +96,7 @@
 <dl>
   <dt><u>~/.config/tui/config.toml</u></dt><dd>Every setting. The Settings app edits the same file.</dd>
   <dt><u>~/.config/tui/themes/</u></dt><dd>Themes of your own, one file each. The theme maker writes them, or you can. Three colours are enough.</dd>
+  <dt><u>~/.config/tui/widgets/</u></dt><dd>Things for the bar. Each file names a command, and the bar shows what it prints. Some come with it: the song playing, the weather, free space, waiting updates.</dd>
 </dl>
 <pre>autostart = ["terminal", "workspace 2", "run htop"]
 
@@ -106,6 +107,10 @@
 bg = "#1b1420"
 text = "#efe6ea"
 accent = "#ff7a90"</pre>
+<pre># ~/.config/tui/widgets/mail.toml
+command = "ls ~/Mail/inbox/new | wc -l"
+every = "1m"
+click = "run mutt"</pre>
 
 <h2>Examples</h2>
 <pre>make; tui ctl notify "make: $?"

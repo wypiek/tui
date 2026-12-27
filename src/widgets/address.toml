@@ -1,0 +1,5 @@
+about = "This computer's address on your network. Click to copy it"
+every = "1m"
+needs = "ip"
+command = "ip -4 route get 1.1.1.1 | sed -n 's/.* src \\([0-9.]*\\).*/\\1/p'"
+click = "copy"

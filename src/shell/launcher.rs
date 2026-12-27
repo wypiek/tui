@@ -207,6 +207,11 @@ fn catalogue(cfg: &Config, installed: &Installed, windows: Vec<(u32, String, Str
     for t in crate::theme::names() {
         v.push(Item::new("%%", &format!("Theme {t}"), if crate::theme::is_user(&t) && cfg.theme != t { "One of yours" } else if cfg.theme == t { "In use" } else { "Change every colour" }, "theme", Cmd::Theme(t)).alias("colour color").weigh(-20));
     }
+    v.push(act("Bar widgets", "Choose what the bar shows, or make your own", Cmd::App("widgets".into())).alias("panel applet"));
+    for w in crate::widget::all() {
+        let on = cfg.widgets.contains(&w.name);
+        v.push(Item::new("..", &format!("Widget {}", w.name), if on { "Take it out of the bar" } else { &w.about }, "widget", Cmd::Widget(w.name.clone(), !on)).alias("bar").weigh(-20));
+    }
     for w in crate::wallpaper::NAMES {
         v.push(Item::new("##", &format!("Wallpaper {w}"), crate::wallpaper::describe(w), "scene", Cmd::Wallpaper(w.to_string())).alias("background").weigh(-20));
     }

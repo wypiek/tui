@@ -75,6 +75,15 @@ pub enum Cmd {
     /// Delete one of your own themes.
     DropTheme(String),
     Wallpaper(String),
+    /// Put a widget in the bar, or take it out.
+    Widget(String, bool),
+    WidgetMove(String, i32),
+    WidgetRefresh(String),
+    /// Start a widget of your own.
+    WidgetNew,
+    /// Open a widget's file, on a copy when it is one of ours.
+    WidgetEdit(String),
+    WidgetDrop(String),
     Set(String, String),
     Lock,
     Screensaver,
@@ -123,14 +132,14 @@ impl Cmd {
         Ok(match verb {
             "open" | "app" => {
                 let r = need("an app name or a path")?;
-                if crate::apps::BUILTIN.iter().any(|a| a.id == r) { Cmd::App(r) } else { Cmd::OpenPath(expand(&r)) }
+                if r == "widgets" || crate::apps::BUILTIN.iter().any(|a| a.id == r) { Cmd::App(r) } else { Cmd::OpenPath(expand(&r)) }
             }
             "edit" => Cmd::Edit(expand(&need("a path")?)),
             "run" => Cmd::Run(need("a command")?),
             "exec" => Cmd::Exec(need("a command")?),
             "files" if !rest.is_empty() => Cmd::OpenPath(expand(rest)),
             "editor" if !rest.is_empty() => Cmd::Edit(expand(rest)),
-            "terminal" | "files" | "editor" | "monitor" | "settings" | "themes" | "calendar" | "calculator" | "help" | "keys" | "snake" => {
+            "terminal" | "files" | "editor" | "monitor" | "settings" | "themes" | "widgets" | "calendar" | "calculator" | "help" | "keys" | "snake" => {
                 Cmd::App(verb.into())
             }
             "launcher" => Cmd::Launcher,
@@ -164,6 +173,17 @@ impl Cmd {
                     return Err(format!("no wallpaper `{t}`; try {}", crate::wallpaper::NAMES.join(", ")));
                 }
                 Cmd::Wallpaper(t)
+            }
+            "widget" => {
+                let (what, n) = rest.split_once(char::is_whitespace).map(|(a, b)| (a, b.trim())).ok_or("`widget` needs on, off or refresh, and a name")?;
+                if what == "on" && crate::widget::get(n).is_none() && { crate::widget::scan(); crate::widget::get(n).is_none() } {
+                    return Err(format!("no widget `{n}`; tui widget lists them"));
+                }
+                match what {
+                    "on" | "off" => Cmd::Widget(n.into(), what == "on"),
+                    "refresh" => Cmd::WidgetRefresh(n.into()),
+                    _ => return Err("`widget` needs on, off or refresh, and a name".into()),
+                }
             }
             "set" => {
                 let (k, v) = rest.split_once(char::is_whitespace).ok_or("`set` needs a key and a value")?;

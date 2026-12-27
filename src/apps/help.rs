@@ -27,6 +27,7 @@ const GUIDE: &[(&str, &str)] = &[
     ("Keys a program needs", "Alt+\\ hands every key to the program in front, except Alt+\\ itself. Useful for Emacs or a nested session."),
     ("Next time", "TUI remembers what is open. Next time the windows are back in place, with terminals in the folders they were in. Settings, Session turns this off."),
     ("Your own theme", "Open the theme maker from Ctrl+Space and move the sliders. The whole desktop follows. Each theme is a small file in ~/.config/tui/themes that you can edit or share."),
+    ("The bar", "Settings, Bar has widgets for the bar: the song playing, the weather, free space and more. A widget is a small file that runs a command and shows what it prints, so you can make your own."),
     ("Updating", "Run tui update, or find \"update\" with Ctrl+Space. Afterwards it can restart with your windows in place."),
     ("Your own apps", "Add [[apps]] entries to ~/.config/tui/config.toml and they join the launcher. Settings has a shortcut to that file."),
     ("Scripting", "Any program inside the desktop can drive it: tui ctl notify \"Done\", tui ctl workspace 2, tui ctl theme nord."),
@@ -80,6 +81,7 @@ fn describe(c: &Cmd) -> Option<(&'static str, String)> {
         Cmd::Passthrough => ("Session", s("Send all keys to the program")),
         Cmd::Restart => ("Session", s("Restart TUI")),
         Cmd::Update => ("Session", s("Update TUI")),
+        Cmd::Widget(n, on) => ("Yours", format!("Widget {n} {}", if *on { "on" } else { "off" })),
         Cmd::Run(r) => ("Yours", format!("Run {r}")),
         Cmd::Exec(r) => ("Yours", format!("Start {r}")),
         Cmd::Theme(t) => ("Yours", format!("Theme {t}")),
@@ -114,7 +116,7 @@ fn shortcuts(cfg: &Config) -> Vec<(&'static str, Vec<(String, String)>)> {
         .collect()
 }
 
-fn wrap(s: &str, w: i32) -> Vec<String> {
+pub fn wrap(s: &str, w: i32) -> Vec<String> {
     let mut out = vec![String::new()];
     for word in s.split(' ') {
         let l = out.last_mut().unwrap();

@@ -10,6 +10,7 @@ mod gfx;
 mod icons;
 mod keys;
 mod render;
+mod runner;
 mod session;
 mod shell;
 mod syntax;
@@ -19,6 +20,7 @@ mod ui;
 mod update;
 mod wallpaper;
 mod web;
+mod widget;
 
 use crossterm::event::*;
 use shell::{Desktop, Msg};

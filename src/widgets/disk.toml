@@ -1,0 +1,10 @@
+about = "Free space where your home folder is. Click to open it"
+every = "1m"
+command = '''
+df -hP "$HOME" | awk 'NR == 2 {
+  full = $5 + 0
+  if (full >= 95) printf "\033[31m"; else if (full >= 85) printf "\033[33m"
+  print $4 " free"
+}'
+'''
+click = "open ~"
