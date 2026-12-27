@@ -70,6 +70,10 @@ pub enum Cmd {
     WorkspaceRel(i32),
     Send(usize),
     Theme(String),
+    /// Theme files changed: read them and redraw.
+    Retheme,
+    /// Delete one of your own themes.
+    DropTheme(String),
     Wallpaper(String),
     Set(String, String),
     Lock,
@@ -86,6 +90,13 @@ pub enum Cmd {
     Passthrough,
     ClearNotifications,
     Reload,
+    /// Start again in place, with the same windows.
+    Restart,
+    /// The same, without asking about unsaved work.
+    RestartNow,
+    Update,
+    /// Look for a new version now and say what was found.
+    CheckUpdate,
     /// Send a key to the focused app (menus use this, so they teach the shortcut).
     Key(crossterm::event::KeyEvent),
     /// Ask first, then run the command.
@@ -119,7 +130,7 @@ impl Cmd {
             "exec" => Cmd::Exec(need("a command")?),
             "files" if !rest.is_empty() => Cmd::OpenPath(expand(rest)),
             "editor" if !rest.is_empty() => Cmd::Edit(expand(rest)),
-            "terminal" | "files" | "editor" | "monitor" | "settings" | "calendar" | "calculator" | "help" | "keys" | "snake" => {
+            "terminal" | "files" | "editor" | "monitor" | "settings" | "themes" | "calendar" | "calculator" | "help" | "keys" | "snake" => {
                 Cmd::App(verb.into())
             }
             "launcher" => Cmd::Launcher,
@@ -142,7 +153,7 @@ impl Cmd {
             "send" => Cmd::Send(num()?),
             "theme" => {
                 let t = need("a theme name, `next` or `prev`")?;
-                if !matches!(t.as_str(), "next" | "prev") && !crate::theme::exists(&t) {
+                if !matches!(t.as_str(), "next" | "prev") && !crate::theme::exists(&t) && { crate::theme::scan(); !crate::theme::exists(&t) } {
                     return Err(format!("no theme `{t}`; try {}", crate::theme::names().join(", ")));
                 }
                 Cmd::Theme(t)
@@ -175,6 +186,8 @@ impl Cmd {
             "passthrough" => Cmd::Passthrough,
             "clear-notifications" => Cmd::ClearNotifications,
             "reload" => Cmd::Reload,
+            "restart" => Cmd::Restart,
+            "update" => Cmd::Update,
             _ => return Err(format!("unknown command `{verb}`")),
         })
     }

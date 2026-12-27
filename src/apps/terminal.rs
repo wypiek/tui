@@ -77,6 +77,7 @@ pub struct Terminal {
     shared: Arc<Shared>,
     pid: u32,
     title: Option<String>,
+    command: String,
     label: String,
     cursor: Option<Cursor>,
     size: (i32, i32),
@@ -130,6 +131,7 @@ impl Terminal {
             shared,
             pid,
             title: None,
+            command: s.command.clone(),
             label,
             cursor: None,
             size: s.size,
@@ -507,6 +509,13 @@ impl App for Terminal {
 
     fn cwd(&self) -> Option<PathBuf> {
         std::fs::read_link(format!("/proc/{}/cwd", self.pid)).ok().filter(|p| p.is_dir())
+    }
+
+    fn saved(&self) -> Option<super::Saved> {
+        if self.exited {
+            return None;
+        }
+        Some(super::Saved { command: Some(self.command.clone()).filter(|c| !c.is_empty()), ..super::Saved::new("terminal", self.cwd()) })
     }
 }
 

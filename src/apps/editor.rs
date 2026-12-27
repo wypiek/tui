@@ -766,6 +766,10 @@ impl App for Editor {
     fn cwd(&self) -> Option<PathBuf> {
         self.path.as_ref()?.parent().map(Path::to_path_buf)
     }
+
+    fn saved(&self) -> Option<super::Saved> {
+        self.path.clone().map(|p| super::Saved::new("editor", Some(p)))
+    }
 }
 
 #[cfg(test)]

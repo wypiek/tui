@@ -434,6 +434,10 @@ impl App for Calculator {
     fn paste(&mut self, s: &str, _cx: &mut Cx) {
         self.input.insert(s.trim());
     }
+
+    fn saved(&self) -> Option<super::Saved> {
+        Some(super::Saved::new("calculator", None))
+    }
 }
 
 #[cfg(test)]

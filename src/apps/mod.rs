@@ -9,12 +9,14 @@ pub mod monitor;
 pub mod settings;
 pub mod snake;
 pub mod terminal;
+pub mod themer;
 pub mod viewer;
 
 use crate::cmd::Cmd;
 use crate::config::Config;
 use crate::gfx::Buffer;
 use crate::render::CursorShape;
+use crate::session::Saved;
 use crate::sys::Sys;
 use crate::theme::Theme;
 use crossterm::event::{KeyEvent, KeyModifiers, MouseEventKind};
@@ -99,6 +101,10 @@ pub trait App {
     fn file(&self) -> Option<&std::path::Path> {
         None
     }
+    /// How to open this window again next time, if that makes sense.
+    fn saved(&self) -> Option<Saved> {
+        None
+    }
     /// Directory a new terminal should start in.
     fn cwd(&self) -> Option<std::path::PathBuf> {
         None
@@ -121,6 +127,7 @@ pub const BUILTIN: &[Builtin] = &[
     Builtin { id: "calendar", name: "Calendar", desc: "Month view and clock", icon: "31" },
     Builtin { id: "calculator", name: "Calculator", desc: "Expressions, history and variables", icon: "+=" },
     Builtin { id: "settings", name: "Settings", desc: "Themes, wallpaper and behaviour", icon: "╧╤" },
+    Builtin { id: "themes", name: "Theme maker", desc: "Make a theme of your own, or change one", icon: "%%" },
     Builtin { id: "snake", name: "Snake", desc: "Eat, grow, do not bite yourself", icon: "~o" },
     Builtin { id: "help", name: "Help", desc: "Getting started and every shortcut", icon: " ?" },
 ];
@@ -134,6 +141,7 @@ pub fn create(id: &str, wake: &Waker) -> Option<Box<dyn App>> {
         "calendar" => Box::new(calendar::Calendar::new()),
         "calculator" => Box::new(calculator::Calculator::new()),
         "settings" => Box::new(settings::Settings::new()),
+        "themes" => Box::new(themer::Themer::new()),
         "snake" => Box::new(snake::Snake::new()),
         "help" => Box::new(help::Help::new(0)),
         "keys" => Box::new(help::Help::new(1)),

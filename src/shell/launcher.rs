@@ -195,6 +195,8 @@ fn catalogue(cfg: &Config, installed: &Installed, windows: Vec<(u32, String, Str
         act("Screensaver", "Watch something nice", Cmd::Screensaver),
         act("Power", "Log out, suspend, restart, shut down", Cmd::PowerMenu).alias("logout exit quit reboot shutdown poweroff suspend sleep"),
         act("Shortcuts", "Every key and what it does", Cmd::App("keys".into())).alias("keys keyboard bindings"),
+        act("Update TUI", "Get the newest version", Cmd::Update).alias("upgrade version new"),
+        act("Restart TUI", "Start again with the same windows", Cmd::Restart).alias("reboot reopen"),
         act("Reload settings", "Read config.toml again", Cmd::Reload).alias("config refresh"),
         act("Clear notifications", "Empty the list", Cmd::ClearNotifications),
         act("Mute", "Silence the speakers, or not", Cmd::Volume("mute".into())).alias("volume sound audio"),
@@ -203,7 +205,7 @@ fn catalogue(cfg: &Config, installed: &Installed, windows: Vec<(u32, String, Str
         v.push(act("Networks", "Join Wi-Fi and edit connections", Cmd::Run("nmtui".into())).alias("wifi internet network nmtui"));
     }
     for t in crate::theme::names() {
-        v.push(Item::new("%%", &format!("Theme {t}"), if cfg.theme == t { "In use" } else { "Change every colour" }, "theme", Cmd::Theme(t.into())).alias("colour color").weigh(-20));
+        v.push(Item::new("%%", &format!("Theme {t}"), if crate::theme::is_user(&t) && cfg.theme != t { "One of yours" } else if cfg.theme == t { "In use" } else { "Change every colour" }, "theme", Cmd::Theme(t)).alias("colour color").weigh(-20));
     }
     for w in crate::wallpaper::NAMES {
         v.push(Item::new("##", &format!("Wallpaper {w}"), crate::wallpaper::describe(w), "scene", Cmd::Wallpaper(w.to_string())).alias("background").weigh(-20));

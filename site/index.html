@@ -44,16 +44,16 @@
 <p>tui - a desktop environment made of text</p>
 
 <h2>Synopsis</h2>
-<p><b>tui</b> [<u>file</u> ...]<br><b>tui ctl</b> <u>command</u></p>
+<p><b>tui</b> [<u>file</u> ...]<br><b>tui ctl</b> <u>command</u><br><b>tui update</b><br><b>tui theme</b> [<b>new</b> <u>name</u> | <b>add</b> <u>file</u>]</p>
 
 <h2 id="install">Install</h2>
 <div class="cmd"><code id="cmd">curl -fsSL https://raw.githubusercontent.com/wypiek/tui/HEAD/site/install.sh | sh</code> <button id="copy">[copy]</button></div>
-<p>Needs git, Rust and a C compiler. It builds from source, which takes a couple of minutes, and puts <b>tui</b> in <u>~/.local/bin</u>. Run it again to update.</p>
+<p>Downloads the newest release for x86-64 or ARM64 and puts <b>tui</b> in <u>~/.local/bin</u>. On anything else it builds from source, which needs git, Rust and a C compiler. Later, <b>tui update</b> gets new versions and your windows are back where they were.</p>
 <p id="away" hidden>That will not work on this phone. <button id="share">[send this page to a computer]</button></p>
 <div class="opts" role="radiogroup" aria-label="Install options">
   <label><input type="radio" name="opt" value="" checked> <span>just for me</span></label>
   <label><input type="radio" name="opt" value="--system"> <span><b>--system</b>, for every user, with an entry on the login screen</span></label>
-  <label><input type="radio" name="opt" value="--remove"> <span><b>--remove</b>, undo either one and keep the settings</span></label>
+  <label><input type="radio" name="opt" value="--remove"> <span><b>--remove</b>, undo it and keep the settings</span></label>
 </div>
 <details><summary>install.sh</summary><pre id="script"><a href="install.sh">open the file</a></pre></details>
 
@@ -95,17 +95,23 @@
 <h2>Files</h2>
 <dl>
   <dt><u>~/.config/tui/config.toml</u></dt><dd>Every setting. The Settings app edits the same file.</dd>
+  <dt><u>~/.config/tui/themes/</u></dt><dd>Themes of your own, one file each. The theme maker writes them, or you can. Three colours are enough.</dd>
 </dl>
 <pre>autostart = ["terminal", "workspace 2", "run htop"]
 
 [keys]
 "alt+z" = "run htop"
 "alt+shift+n" = "theme next"</pre>
+<pre># ~/.config/tui/themes/sunset.toml
+bg = "#1b1420"
+text = "#efe6ea"
+accent = "#ff7a90"</pre>
 
 <h2>Examples</h2>
 <pre>make; tui ctl notify "make: $?"
 tui ctl wallpaper aquarium
-tui ctl run htop</pre>
+tui ctl run htop
+tui theme new sunset nord</pre>
 
 <h2>Bugs</h2>
 <p>Shortcuts that do nothing have usually been taken by the terminal around it.</p>
@@ -117,7 +123,7 @@ tui ctl run htop</pre>
 <h2>See also</h2>
 <p><a href="https://github.com/wypiek/tui">github.com/wypiek/tui</a>, <b>cage</b>(1), <b>foot</b>(1), <b>tmux</b>(1)</p>
 
-<p class="edge"><span>TUI 0.1.0</span><span class="mid">December 2026</span><span>TUI(1)</span></p>
+<p class="edge"><span>TUI 0.2.0</span><span class="mid">December 2026</span><span>TUI(1)</span></p>
 </article>
 </main>
 

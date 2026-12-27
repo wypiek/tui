@@ -790,7 +790,7 @@ mod tests {
             }
             for th in crate::theme::names() {
                 let mut b = Buffer::new(60, 20);
-                wp.render(n, &mut b, 1.0, &crate::theme::get(th), 0.0);
+                wp.render(n, &mut b, 1.0, &crate::theme::get(&th), 0.0);
             }
         }
     }

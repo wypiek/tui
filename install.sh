@@ -11,7 +11,11 @@ user_bin="$HOME/.local/bin"
 say() { printf '%s\n' "$*"; }
 root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
+# A release comes with the program ready to run; the source has to be built.
 build() {
+    prog=tui
+    [ ! -f tui ] || return 0
+    prog=target/release/tui
     if ! command -v cargo >/dev/null; then
         say "Rust is needed to build TUI. Get it from https://rustup.rs and run this again."
         exit 1
@@ -19,19 +23,26 @@ build() {
     cargo build --release --locked
 }
 
+# Put the program in place in one step, so it can be replaced while it runs.
+place() {
+    $1 install -Dm755 "$prog" "$2.new"
+    $1 mv -f "$2.new" "$2"
+}
+
 case "${1:-}" in
     "")
         build
-        install -Dm755 target/release/tui "$user_bin/tui"
+        [ -e "$user_bin/tui" ] && had=yes || had=
+        place "" "$user_bin/tui"
         say "Installed $user_bin/tui"
-        case ":$PATH:" in
+        [ -n "$had" ] || case ":$PATH:" in
             *":$user_bin:"*) say "Start it with: tui" ;;
             *) say "Add $user_bin to your PATH, then start it with: tui" ;;
         esac
         ;;
     --system)
         build
-        root install -Dm755 target/release/tui /usr/local/bin/tui
+        place root /usr/local/bin/tui
         root install -Dm755 data/tui-session /usr/local/bin/tui-session
         root install -Dm644 data/tui.desktop /usr/share/wayland-sessions/tui.desktop
         [ -e /etc/pam.d/tui ] || root install -Dm644 data/pam /etc/pam.d/tui

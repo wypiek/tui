@@ -10,11 +10,13 @@ mod gfx;
 mod icons;
 mod keys;
 mod render;
+mod session;
 mod shell;
 mod syntax;
 mod sys;
 mod theme;
 mod ui;
+mod update;
 mod wallpaper;
 mod web;
 
@@ -58,7 +60,7 @@ pub extern "C" fn text_buf(n: usize) -> *mut u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn start(w: i32, h: i32) {
     let (tx, rx) = channel();
-    let desk = shell::start(Default::default(), (w, h), tx, vec![]);
+    let desk = shell::start(Default::default(), (w, h), tx, vec![], false);
     PAGE.set(Some(Page { desk, rx, samples: sys::HISTORY as u64, next: std::time::Instant::now() }));
 }
 

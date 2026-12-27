@@ -1,7 +1,9 @@
 # TUI settings. Delete a line to get its default back.
 # After editing by hand, run `tui ctl reload` or pick "Reload settings".
 
-# dusk, tokyo-night, catppuccin, nord, gruvbox, rose-pine, forest, phosphor, amber, paper
+# dusk, tokyo-night, catppuccin, nord, gruvbox, rose-pine, forest, phosphor, amber,
+# dracula, one-dark, monokai, kanagawa, everforest, ayu, solarized, blueprint, cherry,
+# mono, paper, latte, solarized-light, dawn, or one of yours from ~/.config/tui/themes
 theme = "dusk"
 
 # vista, aquarium, city, ocean, aurora, warp, matrix, donut, ember, life, plain
@@ -31,7 +33,11 @@ screensaver_after = 10      # minutes, 0 is never
 screensaver = "warp"
 lock_after = 0
 
+restore = true              # start with the windows that were open last time
+update_check = true         # ask GitHub once a day for a new version
+
 # Commands to run at the start, in the same words as key bindings.
+# Windows they open are skipped when last time's windows come back.
 autostart = []
 
 # Your own launcher entries.

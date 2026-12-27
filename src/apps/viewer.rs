@@ -258,4 +258,8 @@ impl App for Viewer {
     fn menu(&mut self, _x: i32, _y: i32) -> Vec<(String, Cmd)> {
         self.path.parent().map(|d| vec![("Show folder in Files".into(), Cmd::OpenPath(d.to_path_buf()))]).unwrap_or_default()
     }
+
+    fn saved(&self) -> Option<super::Saved> {
+        Some(super::Saved::new("viewer", Some(self.path.clone())))
+    }
 }

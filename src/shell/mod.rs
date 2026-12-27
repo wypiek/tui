@@ -4,7 +4,7 @@ mod bar;
 mod draw;
 mod input;
 pub mod launcher;
-mod wm;
+pub mod wm;
 
 use crate::apps::terminal::{Spawn, Terminal};
 use crate::apps::{self, App, Cx, Waker};
@@ -13,6 +13,7 @@ use crate::config::Config;
 use crate::gfx::*;
 use crate::keys::Chord;
 use crate::render::Renderer;
+use crate::session::{self, Session};
 use crate::sys::{self, Sys};
 use crate::theme::{self, Theme};
 use crate::wallpaper::Wallpaper;
@@ -178,15 +179,27 @@ pub struct Desktop {
     drawn: f64,
     minute: String,
     quit: bool,
+    restart: bool,
     splash_until: f64,
+    /// Set when this desktop is the one that remembers its windows.
+    claim: Option<session::Claim>,
+    saved: Session,
+    saved_at: f64,
+    /// Theme files as last read, and when they were last looked at.
+    themes: ([Option<std::time::SystemTime>; 2], f64),
+    update_at: f64,
 }
 
-pub fn run(rend: Renderer, size: (i32, i32), rx: Receiver<Msg>, tx: Sender<Msg>, open: Vec<PathBuf>) -> std::io::Result<()> {
-    start(rend, size, tx, open).main(rx)
+/// Returns whether to start again. `back` is set when that has just happened.
+pub fn run(rend: Renderer, size: (i32, i32), rx: Receiver<Msg>, tx: Sender<Msg>, open: Vec<PathBuf>, back: bool) -> std::io::Result<bool> {
+    let mut d = start(rend, size, tx, open, back);
+    let r = d.main(rx);
+    d.remember();
+    r.map(|_| d.restart)
 }
 
 /// Bring up a session. `run` drives it here; the web build drives it from the page.
-pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBuf>) -> Desktop {
+pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBuf>, back: bool) -> Desktop {
     let (cfg, errs) = Config::load();
     let pending = Arc::new(AtomicBool::new(false));
     let wake: Waker = {
@@ -250,7 +263,13 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
         drawn: -1.0,
         minute: String::new(),
         quit: false,
-        splash_until: if cfg.splash && cfg.animations && open.is_empty() { 1.7 } else { 0.0 },
+        restart: false,
+        claim: if open.is_empty() { session::claim() } else { None },
+        saved: Session::default(),
+        saved_at: 0.0,
+        themes: (theme::stamp(&cfg.theme), 0.0),
+        update_at: -1e9,
+        splash_until: if cfg.splash && cfg.animations && open.is_empty() && !back { 1.7 } else { 0.0 },
         cfg,
     };
     d.rend.set_theme(&d.th);
@@ -264,8 +283,11 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
     for e in errs {
         d.notify("Check your settings", &e, true);
     }
+    let restored = d.claim.is_some() && (d.cfg.restore || back) && d.restore();
     for c in d.cfg.autostart.clone() {
         match Cmd::parse(&c) {
+            // The windows these open are back already.
+            Ok(Cmd::App(_) | Cmd::OpenPath(_) | Cmd::Edit(_) | Cmd::Run(_) | Cmd::Workspace(_) | Cmd::WorkspaceRel(_) | Cmd::Send(_) | Cmd::Tile) if restored => {}
             Ok(c) => d.run_cmd(c),
             Err(e) => d.notify("Autostart", &e, true),
         }
@@ -284,6 +306,103 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
 impl Desktop {
     fn now(&self) -> f64 {
         self.start.elapsed().as_secs_f64()
+    }
+
+    /// Write down what is open, if it changed.
+    fn remember(&mut self) {
+        self.saved_at = self.now();
+        if self.claim.is_none() || !(self.cfg.restore || self.restart) {
+            return;
+        }
+        let windows = self.windows.iter().filter_map(|w| {
+            let mut s = w.app.saved()?;
+            (s.workspace, s.minimized, s.order) = (w.ws, w.min && !self.hidden.contains(&w.id), w.seen);
+            s.place = [w.float.x, w.float.y, w.float.w, w.float.h];
+            s.set_mode(w.mode);
+            Some(s)
+        });
+        let s = Session { windows: windows.collect(), workspace: self.ws, tiled: self.tiled.to_vec() };
+        if s != self.saved {
+            session::save(&s);
+            self.saved = s;
+        }
+    }
+
+    /// Open what was open last time. Returns whether there was anything.
+    fn restore(&mut self) -> bool {
+        let s = session::load();
+        let last = self.cfg.workspaces - 1;
+        // Only what you asked to run at every start may run again by itself.
+        let trusted: Vec<String> = self.cfg.autostart.iter().filter_map(|c| match Cmd::parse(c) {
+            Ok(Cmd::Run(c)) => Some(c),
+            _ => None,
+        }).collect();
+        let mut seen = vec![];
+        for w in &s.windows {
+            self.ws = w.workspace.min(last);
+            let n = self.next_id;
+            match (w.app.as_str(), &w.path) {
+                ("terminal", d) => match &w.command {
+                    None => self.terminal(String::new(), d.clone()),
+                    Some(c) if trusted.contains(c) => self.terminal(c.clone(), d.clone()),
+                    Some(_) => {}
+                },
+                ("files", Some(p)) if p.is_dir() => self.open_path(p.clone()),
+                ("editor", Some(p)) if p.exists() => self.edit(p.clone()),
+                ("viewer", Some(p)) if p.exists() => self.open_path(p.clone()),
+                ("files" | "editor" | "viewer", _) => {}
+                (a, _) if apps::BUILTIN.iter().any(|b| b.id == a) => self.run_cmd(Cmd::App(a.into())),
+                _ => {}
+            }
+            if self.next_id > n
+                && let Some(o) = self.win(n) {
+                    if let Some(r) = w.rect() {
+                        o.float = r;
+                    }
+                    (o.mode, o.min) = (w.get_mode(), w.minimized);
+                    seen.push((w.order, n));
+                }
+        }
+        for (i, on) in s.tiled.iter().take(9).enumerate() {
+            self.tiled[i] = *on;
+        }
+        seen.sort();
+        for (_, id) in &seen {
+            self.tick += 1;
+            let t = self.tick;
+            if let Some(w) = self.win(*id) {
+                w.seen = t;
+            }
+        }
+        self.ws = s.workspace.min(last);
+        self.refocus();
+        self.layout(false);
+        !seen.is_empty()
+    }
+
+    /// Notice theme files changed by an editor, the theme maker or `tui theme`.
+    fn watch_themes(&mut self) {
+        let now = self.now();
+        if now - self.themes.1 < 0.8 {
+            return;
+        }
+        let s = theme::stamp(&self.cfg.theme);
+        if s != self.themes.0 {
+            for e in theme::scan() {
+                self.notify("Check your theme", &e, true);
+            }
+            self.retheme();
+        }
+        self.themes = (s, now);
+    }
+
+    fn retheme(&mut self) {
+        self.th = theme::get(&self.cfg.theme);
+        self.rend.set_theme(&self.th);
+        self.windows.iter_mut().for_each(|w| w.dirty = true);
+        self.themes = (theme::stamp(&self.cfg.theme), self.now());
+        self.wall_at = -1.0;
+        self.dirty = true;
     }
 
     fn main(&mut self, rx: Receiver<Msg>) -> std::io::Result<()> {
@@ -384,7 +503,16 @@ impl Desktop {
 
     /// Screensaver and automatic lock.
     fn idle(&mut self) {
-        let mins = (self.now() - self.last_input) / 60.0;
+        self.watch_themes();
+        let now = self.now();
+        if now - self.saved_at > 15.0 {
+            self.remember();
+        }
+        if self.cfg.update_check && now - self.update_at > 3600.0 {
+            self.update_at = now;
+            crate::update::daily(self.tx.clone());
+        }
+        let mins = (now - self.last_input) / 60.0;
         let (s, l) = (self.cfg.screensaver_after as f64, self.cfg.lock_after as f64);
         if l > 0.0 && mins >= l && self.lock.is_none() {
             // Restart the count, so a refused lock is not retried every frame.
@@ -764,11 +892,7 @@ impl Desktop {
             return self.notify("That setting did not work", &e, true);
         }
         match key {
-            "theme" => {
-                self.th = theme::get(&self.cfg.theme);
-                self.rend.set_theme(&self.th);
-                self.windows.iter_mut().for_each(|w| w.dirty = true);
-            }
+            "theme" => self.retheme(),
             "border" => self.border = border_style(&self.cfg.border),
             "tiling" => self.tiled = [self.cfg.tiling; 9],
             "workspaces" => {
@@ -798,7 +922,7 @@ impl Desktop {
             }
             Cmd::App(a) => {
                 // One of each is plenty for these.
-                if matches!(a.as_str(), "settings" | "monitor" | "calendar" | "help") {
+                if matches!(a.as_str(), "settings" | "monitor" | "calendar" | "help" | "themes") {
                     let n = apps::BUILTIN.iter().find(|b| b.id == a).map(|b| b.name).unwrap_or("");
                     if let Some(id) = self.windows.iter().find(|w| w.app.title() == n).map(|w| w.id) {
                         return self.activate(id);
@@ -954,7 +1078,8 @@ impl Desktop {
                     }
             }
             Cmd::Theme(t) => {
-                let v = cycle(&theme::names(), &self.cfg.theme, &t);
+                let n = theme::names();
+                let v = cycle(&n.iter().map(String::as_str).collect::<Vec<_>>(), &self.cfg.theme, &t);
                 self.set("theme", &v, true);
             }
             Cmd::Wallpaper(t) => {
@@ -962,6 +1087,40 @@ impl Desktop {
                 self.set("wallpaper", &v, true);
             }
             Cmd::Set(k, v) => self.set(&k, &v, true),
+            Cmd::Retheme => self.retheme(),
+            Cmd::DropTheme(n) => {
+                let base = theme::load(&n).ok().and_then(|d| d.base).unwrap_or_else(|| "dusk".into());
+                match theme::remove(&n) {
+                    Ok(()) if self.cfg.theme == n => self.set("theme", &base, true),
+                    Ok(()) => {}
+                    Err(e) => self.notify("Theme not deleted", &e, true),
+                }
+            }
+            Cmd::Restart => {
+                self.restart = true;
+                self.power(Power::Logout, false);
+                // Set again once it is certain, if there is something to ask first.
+                self.restart = self.quit;
+            }
+            Cmd::RestartNow => (self.restart, self.quit) = (true, true),
+            Cmd::Update => {
+                if crate::update::managed() {
+                    self.terminal(format!("{} update", quote(&crate::update::program().display().to_string())), None);
+                } else {
+                    self.notify("Update this copy the way you got it", "It was not put here by the TUI installer", false);
+                }
+            }
+            Cmd::CheckUpdate => {
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    let (title, body) = match crate::update::look() {
+                        Ok(r) if r.is_new() => (format!("TUI {} is out", r.version), "Choose Update now in Settings to get it".into()),
+                        Ok(_) => ("TUI is up to date".to_string(), format!("{} is the newest version", crate::update::VERSION)),
+                        Err(e) => ("Could not look for updates".to_string(), e),
+                    };
+                    let _ = tx.send(Msg::Notify { title, body, urgent: false });
+                });
+            }
             Cmd::Lock => {
                 // Off the main thread, since it asks another program.
                 let tx = self.tx.clone();
@@ -1107,8 +1266,8 @@ impl Desktop {
             if !busy.is_empty() {
                 let n = busy.len();
                 let list = busy.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-                let q = format!("{list}{} still {} work in progress. Leave anyway?", if n > 3 { " and others" } else { "" }, if n == 1 { "has" } else { "have" });
-                return self.ask(q, Cmd::PowerNow(p));
+                let q = format!("{list}{} still {} work in progress. {} anyway?", if n > 3 { " and others" } else { "" }, if n == 1 { "has" } else { "have" }, if self.restart { "Restart" } else { "Leave" });
+                return self.ask(q, if self.restart { Cmd::RestartNow } else { Cmd::PowerNow(p) });
             }
         }
         let verb = match p {
@@ -1175,6 +1334,9 @@ fn cycle(all: &[&str], cur: &str, to: &str) -> String {
 }
 
 fn quote(s: &str) -> String {
+    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-+".contains(&b)) {
+        return s.into();
+    }
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 

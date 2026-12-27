@@ -23,18 +23,35 @@ curl -fsSL https://raw.githubusercontent.com/wypiek/tui/HEAD/site/install.sh | s
 
 Then run `tui`, and make the terminal full screen.
 
-This needs git, a C compiler and [Rust](https://rustup.rs). It builds from
-source, which takes a couple of minutes, and puts `tui` in `~/.local/bin`. Run
-it again to update. To read the script first, it is
+This downloads the newest release for x86-64 or ARM64 and puts `tui` in
+`~/.local/bin`. On other systems it builds from source instead, which needs git,
+a C compiler and [Rust](https://rustup.rs). To read the script first, it is
 [site/install.sh](site/install.sh).
 
 | Add to the end | |
 |---|---|
 | `-s -- --system` | install for every user, with an entry on the login screen |
-| `-s -- --remove` | uninstall either one; your settings stay |
+| `-s -- --source` | build it from source, even if a release fits |
+| `-s -- --remove` | uninstall; your settings stay |
 
-From a clone, `./install.sh` does the same and takes `--system` and `--remove`
-too.
+From a clone, `./install.sh` builds and installs what you have there, and takes
+`--system` and `--remove` too.
+
+## Update
+
+```sh
+tui update
+```
+
+Inside TUI, open Settings and go to Updates, or press `Ctrl+Space` and type
+"update". It shows what is new, and offers to restart when it is done. Your
+windows come back where they were.
+
+Once a day TUI asks GitHub whether there is a new version and tells you if there
+is. It sends nothing about you, and `update_check = false` turns it off.
+
+**On version 0.1.0** there is no `tui update` yet. Run the install line again,
+this one time.
 
 <details>
 <summary>Starting TUI when you log in</summary>
@@ -63,6 +80,11 @@ Three keys are enough to start:
 | `Ctrl+Space` | find anything: apps, windows, files, settings, themes, commands, or the answer to a sum |
 | `Alt+Enter` | open a terminal |
 | `Alt+/` | see every shortcut |
+
+TUI remembers what is open. Log out, restart, or lose the connection, and next
+time your windows are back in place, with terminals in the folders they were in.
+Programs that were running in them are not started again. Turn it off with
+`restore = false`.
 
 The mouse works everywhere. Drag a title to move a window and an edge to resize
 it, drop it on a screen edge to snap it, and right-click for menus.
@@ -102,6 +124,7 @@ it, drop it on a screen edge to snap it, and right-click for menus.
 | Images | opens PNG, JPEG, GIF, WebP and BMP, drawn in characters |
 | Monitor | processor, memory, network and processes |
 | Settings | themes, scenery and behaviour, with a live preview |
+| Theme maker | sliders for every colour; the whole desktop follows as you move them |
 
 There is also a calendar, a calculator and snake. Anything else you run in a
 terminal runs in a window here, and takes on the theme's colours.
@@ -116,7 +139,42 @@ Any scene works in any theme.
 `ember` `life` `plain`
 
 **Themes:** `dusk` `tokyo-night` `catppuccin` `nord` `gruvbox` `rose-pine`
-`forest` `phosphor` `amber` `paper`
+`forest` `phosphor` `amber` `dracula` `one-dark` `monokai` `kanagawa`
+`everforest` `ayu` `solarized` `blueprint` `cherry` `mono`, and in light:
+`paper` `latte` `solarized-light` `dawn`
+
+## Make a theme
+
+Open the theme maker with `Ctrl+Space`, "theme maker". Pick a colour and move the
+sliders. The first change makes a copy, so the built-in themes stay as they are.
+
+A theme is one small file in `~/.config/tui/themes`, named after the theme. Three
+colours are enough, and the rest are worked out from them:
+
+```toml
+bg = "#1b1420"
+text = "#efe6ea"
+accent = "#ff7a90"
+```
+
+Or start from another theme and say what is different:
+
+```toml
+base = "nord"
+accent = "#ffb454"
+```
+
+Changes show as soon as you save the file. The theme maker lists every colour you
+can set, and [docs/themes.md](docs/themes.md) has their names.
+
+| | |
+|---|---|
+| `tui theme new sunset nord` | start a theme called sunset from nord |
+| `tui theme add FILE` | add one someone sent you; a web address works too |
+| `tui ctl theme sunset` | use it |
+
+`tui theme add` also takes [base16](https://github.com/tinted-theming/schemes)
+schemes as they are, and there are hundreds of those.
 
 ## Make it yours
 
@@ -151,8 +209,9 @@ make; tui ctl notify "make: $?"
 - **The mouse does nothing on the console.** Your user needs to be in the
   `input` group: `sudo usermod -aG input $USER`, then log in again. The console
   also has only 16 colours and simpler characters.
-- **Graphical programs** open in their own windows outside TUI, and only when
-  there is a graphical session around it.
+- **Firefox, Chrome and other graphical programs** open in their own windows
+  outside TUI, and only when there is a graphical session around it. Text
+  browsers such as w3m and lynx run in a TUI window.
 - **The lock screen** asks for your login password, but it guards the terminal
   TUI runs in, not the machine. On a console, someone can still switch to
   another one. In a window, they can use the rest of your desktop.
@@ -172,6 +231,7 @@ cargo clippy --all-targets -- -D warnings
 | `src/shell` | the desktop: window layout, drawing, input and commands |
 | `src/apps` | one file per app |
 | `src/wallpaper.rs`, `src/theme.rs` | the scenes and the colours |
+| `src/session.rs`, `src/update.rs` | remembering windows, and getting new versions |
 | `src/render.rs` | turns each frame into the fewest bytes that change the screen |
 | `site` | the web page, with the desktop itself running in it |
 
@@ -179,6 +239,10 @@ The web page is static, so any web server or host will do. To try it here, run
 `python3 -m http.server -d site` and open <http://localhost:8000>. After
 changing `src`, run `site/desktop/build.sh` to rebuild the desktop in the page;
 it needs python3 and `rustup target add wasm32-wasip1`.
+
+To publish a release, change the version in `Cargo.toml`, add a section to
+[CHANGELOG.md](CHANGELOG.md) and push to `main`. GitHub builds and publishes it,
+and everyone's TUI finds it within a day.
 
 ## Licence
 

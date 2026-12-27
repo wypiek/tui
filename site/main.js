@@ -133,7 +133,7 @@ async function stage() {
 }
 
 async function scenes() {
-  const cv = $('#scene'), box = cv.parentElement, cells = new Cells(cv, 14), names = ['vista', 'aquarium', 'city', 'ocean', 'aurora', 'warp', 'matrix', 'donut', 'ember', 'life', 'plain'], themes = ['dusk', 'tokyo-night', 'catppuccin', 'nord', 'gruvbox', 'rose-pine', 'forest', 'phosphor', 'amber', 'paper'];
+  const cv = $('#scene'), box = cv.parentElement, cells = new Cells(cv, 14), names = ['vista', 'aquarium', 'city', 'ocean', 'aurora', 'warp', 'matrix', 'donut', 'ember', 'life', 'plain'], themes = ['dusk', 'tokyo-night', 'catppuccin', 'nord', 'gruvbox', 'rose-pine', 'forest', 'phosphor', 'amber', 'dracula', 'one-dark', 'monokai', 'kanagawa', 'everforest', 'ayu', 'solarized', 'blueprint', 'cherry', 'mono', 'paper', 'latte', 'solarized-light', 'dawn'];
   let name = 'aquarium', theme = 'tokyo-night', on = false, next = 0, w = 0, h = 0;
   const fit = () => {
     const dpr = Math.min(2, devicePixelRatio); cells.setFont((innerWidth < 560 ? 10 : innerWidth > 2200 ? 18 : 14) * dpr);

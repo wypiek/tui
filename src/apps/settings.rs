@@ -5,13 +5,14 @@ use crate::cmd::Cmd;
 use crate::config::Config;
 use crate::gfx::*;
 use crate::ui::{List, hints};
-use crate::{theme, wallpaper};
+use crate::{theme, update, wallpaper};
 use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEventKind};
 
 enum Kind {
     Pick(Vec<String>),
     Flag,
     Num(u32, u32, u32),
+    Do(Cmd),
 }
 
 struct Row {
@@ -21,9 +22,11 @@ struct Row {
     kind: Kind,
 }
 
-const TABS: [&str; 4] = ["Look", "Wallpaper", "Desktop", "Session"];
+const TABS: [&str; 5] = ["Look", "Wallpaper", "Desktop", "Session", "Updates"];
 
 pub struct Settings {
+    /// Just opened or switched: start on the one in use.
+    fresh: bool,
     tab: usize,
     list: List,
     preview: wallpaper::Wallpaper,
@@ -38,6 +41,7 @@ fn rows(tab: usize) -> Vec<Row> {
     let r = |key, label, help, kind| Row { key, label, help, kind };
     match tab {
         0 => vec![
+            r("", "Make your own", "Open the theme maker on the theme in use", Kind::Do(Cmd::App("themes".into()))),
             r("border", "Window border", "The line drawn around windows", strs(&BORDER_STYLES)),
             r("shadows", "Shadows", "Shade what lies beneath a window", Kind::Flag),
             r("glass", "Glass", "Let the wallpaper tint through windows, in percent", Kind::Num(0, 60, 10)),
@@ -54,7 +58,18 @@ fn rows(tab: usize) -> Vec<Row> {
             r("desktop_clock", "Desktop clock", "The large clock on an empty desktop", Kind::Flag),
             r("wallpaper_fps", "Wallpaper speed", "Frames per second. 0 holds it still, which suits slow links", Kind::Num(0, 30, 2)),
         ],
+        4 => {
+            let mut v = vec![
+                r("update_check", "Look for updates", "Ask GitHub once a day whether there is a new version, and tell you", Kind::Flag),
+                r("", "Look now", "Ask GitHub for the newest version", Kind::Do(Cmd::CheckUpdate)),
+            ];
+            if update::known().is_some() {
+                v.insert(0, r("", "Update now", "Runs tui update in a terminal, then offers to restart with your windows", Kind::Do(Cmd::Update)));
+            }
+            v
+        }
         _ => vec![
+            r("restore", "Reopen windows", "Start with what was open last time, where it was", Kind::Flag),
             r("screensaver_after", "Screensaver after", "Idle minutes. 0 is never", Kind::Num(0, 120, 5)),
             r("screensaver", "Screensaver", "Scene to play while idle", strs(wallpaper::NAMES)),
             r("lock_after", "Lock after", "Idle minutes. 0 is never", Kind::Num(0, 120, 5)),
@@ -77,6 +92,8 @@ fn value(c: &Config, k: &str) -> String {
         "desktop_clock" => c.desktop_clock.to_string(),
         "copy_on_select" => c.copy_on_select.to_string(),
         "splash" => c.splash.to_string(),
+        "restore" => c.restore.to_string(),
+        "update_check" => c.update_check.to_string(),
         "glass" => c.glass.to_string(),
         "workspaces" => c.workspaces.to_string(),
         "gap" => c.gap.to_string(),
@@ -89,14 +106,14 @@ fn value(c: &Config, k: &str) -> String {
 
 impl Settings {
     pub fn new() -> Settings {
-        Settings { tab: 0, list: List::default(), preview: Default::default(), tab_x: vec![], first: 0, width: 80 }
+        Settings { fresh: true, tab: 0, list: List::default(), preview: Default::default(), tab_x: vec![], first: 0, width: 80 }
     }
 
     /// Options above the plain rows: themes on Look, scenes on Wallpaper.
-    fn choices(&self) -> Vec<&'static str> {
+    fn choices(&self) -> Vec<String> {
         match self.tab {
             0 => theme::names(),
-            1 => wallpaper::NAMES.to_vec(),
+            1 => wallpaper::NAMES.iter().map(|s| s.to_string()).collect(),
             _ => vec![],
         }
     }
@@ -114,6 +131,7 @@ impl Settings {
         let Some(r) = rows.get(self.list.sel - ch.len()) else { return };
         let cur = value(cx.config, r.key);
         let v = match &r.kind {
+            Kind::Do(c) => return cx.cmd(c.clone()),
             Kind::Flag => (cur != "true").to_string(),
             Kind::Pick(o) => {
                 let i = o.iter().position(|x| *x == cur).unwrap_or(0) as i32;
@@ -139,7 +157,7 @@ impl Settings {
 
     fn switch(&mut self, by: i32) {
         self.tab = (self.tab as i32 + by).rem_euclid(TABS.len() as i32) as usize;
-        self.list = List::default();
+        (self.list, self.fresh) = (List::default(), true);
     }
 }
 
@@ -173,6 +191,10 @@ impl App for Settings {
         self.first = 2;
         // Fold themes and scenes into the same list as plain rows.
         let vh = body - 1;
+        if std::mem::take(&mut self.fresh) {
+            let cur = if self.tab == 0 { &cx.config.theme } else { &cx.config.wallpaper };
+            self.list.sel = choices.iter().position(|c| c == cur).unwrap_or(0);
+        }
         self.list.fit(choices.len() + rows.len(), vh);
         let lw = if choices.is_empty() { b.w } else { (b.w / 2).min(44) };
         for i in self.list.top..(choices.len() + rows.len()).min(self.list.top + vh.max(0) as usize) {
@@ -203,6 +225,9 @@ impl App for Settings {
                     let s = if on { "[ ■]" } else { "[■ ]" };
                     b.text_right(right, y, s, Style::fg(if on { th.good } else { th.muted }).bold());
                 }
+                Kind::Do(_) => {
+                    b.text_right(right, y, "›", Style::fg(th.accent).bold());
+                }
                 Kind::Pick(_) | Kind::Num(..) => {
                     let v = match (r.key, v.as_str()) {
                         ("screensaver_after" | "lock_after", "0") => "never".into(),
@@ -214,6 +239,7 @@ impl App for Settings {
                 }
             }
         }
+        b.scrollbar(lw - 1, self.first, vh, self.list.top, vh.max(0) as usize, choices.len() + rows.len(), th.bg, th.border);
         if !choices.is_empty() && b.w - lw > 12 {
             let r = Rect::new(lw, 2, b.w - lw - 2, body - 2);
             let mut p = Buffer::new(r.w - 2, r.h - 2);
@@ -241,7 +267,23 @@ impl App for Settings {
             }
             b.frame(r, &border_style(&cx.config.border), Style::fg(th.border));
         }
+        if self.tab == 4 {
+            // What this copy is, and what a newer one brings.
+            let mut y = self.first + rows.len() as i32 + 1;
+            b.text_max(2, y, b.w - 4, &format!("This is TUI {}.", update::VERSION), Style::fg(th.text));
+            y += 1;
+            if !update::managed() {
+                b.text_max(2, y, b.w - 4, "It was not put here by the TUI installer, so it cannot replace itself.", Style::fg(th.muted));
+            } else if let Some(r) = update::known() {
+                b.text_max(2, y, b.w - 4, &format!("TUI {} is out:", r.version), Style::fg(th.accent).bold());
+                for l in r.notes.lines().take((b.h - 4 - y).max(0) as usize) {
+                    y += 1;
+                    b.text_max(2, y, b.w - 4, l, Style::fg(th.muted));
+                }
+            }
+        }
         let help = match choices.get(self.list.sel) {
+            Some(n) if self.tab == 0 && theme::is_user(n) => "One of yours".to_string(),
             Some(_) if self.tab == 0 => "Colours for everything, terminals included".to_string(),
             Some(n) => wallpaper::describe(n).to_string(),
             None => rows.get(self.list.sel.saturating_sub(choices.len())).map(|r| r.help.to_string()).unwrap_or_default(),
@@ -249,7 +291,11 @@ impl App for Settings {
         b.text_max(2, b.h - 2, b.w - 4, &help, Style::fg(th.muted).italic());
         let y = b.h - 1;
         b.fill(Rect::new(0, y, b.w, 1), th.surface);
-        hints(b, 1, y, b.w - 2, &[("↑↓", "choose"), ("←→", "change"), ("Tab", "next page"), ("E", "edit config.toml")], th);
+        let mut h = vec![("↑↓", "choose"), ("←→", "change"), ("Tab", "next page"), ("E", "edit config.toml")];
+        if self.tab == 0 {
+            h.insert(1, ("N", "make your own"));
+        }
+        hints(b, 1, y, b.w - 2, &h, th);
     }
 
     fn key(&mut self, k: KeyEvent, cx: &mut Cx) {
@@ -261,6 +307,7 @@ impl App for Settings {
             KeyCode::Right if self.list.sel < self.choices().len() => self.switch(1),
             KeyCode::Left => self.change(-1, cx),
             KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') => self.change(1, cx),
+            KeyCode::Char('n') if self.tab == 0 => cx.cmd(Cmd::App("themes".into())),
             KeyCode::Char('e') => cx.cmd(Cmd::Edit(crate::config::path())),
             KeyCode::Esc => *cx.close = true,
             _ => {
@@ -279,7 +326,7 @@ impl App for Settings {
             MouseEventKind::Down(MouseButton::Left) if m.y == 0 => {
                 if let Some(i) = self.tab_x.iter().position(|(a, z)| m.x >= *a && m.x < *z) {
                     self.tab = i;
-                    self.list = List::default();
+                    (self.list, self.fresh) = (List::default(), true);
                 }
             }
             MouseEventKind::Down(MouseButton::Left) if m.y >= self.first => {
@@ -298,5 +345,9 @@ impl App for Settings {
 
     fn fps(&self) -> u32 {
         if self.tab < 2 { 10 } else { 0 }
+    }
+
+    fn saved(&self) -> Option<super::Saved> {
+        Some(super::Saved::new("settings", None))
     }
 }

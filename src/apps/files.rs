@@ -1025,6 +1025,10 @@ impl App for Files {
     fn cwd(&self) -> Option<PathBuf> {
         Some(self.dir.clone())
     }
+
+    fn saved(&self) -> Option<super::Saved> {
+        Some(super::Saved::new("files", Some(self.dir.clone())))
+    }
 }
 
 #[cfg(test)]

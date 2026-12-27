@@ -25,6 +25,9 @@ const GUIDE: &[(&str, &str)] = &[
     ("Tiling", "Alt+T arranges the windows on this workspace side by side, with the first one largest. Press it again to float them."),
     ("Copy and paste", "Select text in a terminal to copy it, then paste with Alt+V or the middle button. Hold Shift to select when a program has taken over the mouse."),
     ("Keys a program needs", "Alt+\\ hands every key to the program in front, except Alt+\\ itself. Useful for Emacs or a nested session."),
+    ("Next time", "TUI remembers what is open. Next time the windows are back in place, with terminals in the folders they were in. Settings, Session turns this off."),
+    ("Your own theme", "Open the theme maker from Ctrl+Space and move the sliders. The whole desktop follows. Each theme is a small file in ~/.config/tui/themes that you can edit or share."),
+    ("Updating", "Run tui update, or find \"update\" with Ctrl+Space. Afterwards it can restart with your windows in place."),
     ("Your own apps", "Add [[apps]] entries to ~/.config/tui/config.toml and they join the launcher. Settings has a shortcut to that file."),
     ("Scripting", "Any program inside the desktop can drive it: tui ctl notify \"Done\", tui ctl workspace 2, tui ctl theme nord."),
 ];
@@ -75,6 +78,8 @@ fn describe(c: &Cmd) -> Option<(&'static str, String)> {
         Cmd::Lock => ("Session", s("Lock")),
         Cmd::PowerMenu => ("Session", s("Log out, restart, shut down")),
         Cmd::Passthrough => ("Session", s("Send all keys to the program")),
+        Cmd::Restart => ("Session", s("Restart TUI")),
+        Cmd::Update => ("Session", s("Update TUI")),
         Cmd::Run(r) => ("Yours", format!("Run {r}")),
         Cmd::Exec(r) => ("Yours", format!("Start {r}")),
         Cmd::Theme(t) => ("Yours", format!("Theme {t}")),
@@ -269,6 +274,10 @@ impl App for Help {
 
     fn fps(&self) -> u32 {
         if self.tab == 0 { 15 } else { 0 }
+    }
+
+    fn saved(&self) -> Option<super::Saved> {
+        Some(super::Saved::new("help", None))
     }
 }
 

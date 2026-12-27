@@ -11,11 +11,13 @@ mod icons;
 mod ipc;
 mod keys;
 mod render;
+mod session;
 mod shell;
 mod syntax;
 mod sys;
 mod theme;
 mod ui;
+mod update;
 mod wallpaper;
 
 use crossterm::event::{DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
@@ -32,10 +34,14 @@ Usage:
   tui                   start the desktop in this terminal or console
   tui FILE...           start with files or folders open
   tui ctl COMMAND       control the running desktop
+  tui update            get the newest version (--check only looks)
+  tui theme             list themes, and where yours are kept
+  tui theme new NAME [FROM]   start a theme of your own
+  tui theme add FILE|URL      add one someone made, base16 schemes included
 
 Commands for ctl:
-  open APP|PATH         terminal, files, editor, monitor, calendar,
-                        calculator, settings, snake, help, or any path
+  open APP|PATH         terminal, files, editor, monitor, calendar, calculator,
+                        settings, themes, snake, help, or any path
   edit PATH             open in the editor
   run COMMAND           run in a new terminal window
   exec COMMAND          start a graphical or background program
@@ -47,7 +53,9 @@ Commands for ctl:
   windows               list windows; activate ID brings one forward
   tile, overview, maximize, minimize, fullscreen, close, desktop
   volume +5|-5|mute, brightness +5|-5
-  lock, screensaver, suspend, reboot, shutdown, logout, reload
+  lock, screensaver, suspend, reboot, shutdown, logout
+  restart               start again with the same windows
+  reload                read config.toml and your themes again
 
 Settings live in ~/.config/tui/config.toml.
 ";
@@ -93,7 +101,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
-        Some("-V" | "--version") => return println!("tui {}", env!("CARGO_PKG_VERSION")),
+        Some("-V" | "--version") => return println!("tui {}", update::VERSION),
+        Some("update") => std::process::exit(update::cli(&args[1..])),
+        Some("theme") => std::process::exit(theme_cli(&args[1..])),
         Some("ctl") => std::process::exit(if args.len() > 1 {
             ipc::client(args[1..].to_vec())
         } else {
@@ -123,7 +133,66 @@ fn main() {
     }
 }
 
+/// `tui theme …`. Returns the exit code.
+fn theme_cli(args: &[String]) -> i32 {
+    for e in theme::scan() {
+        eprintln!("tui: {e}");
+    }
+    let made = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] | ["list"] => {
+            for n in theme::names() {
+                println!("{n}{}", if theme::is_user(&n) { "  (yours)" } else { "" });
+            }
+            eprintln!("\nYours are kept in {}", theme::dir().display());
+            return 0;
+        }
+        ["new", name] => theme::copy("dusk", name),
+        ["new", name, from] if theme::exists(from) => theme::copy(from, name),
+        ["new", _, from] => Err(format!("no theme `{from}`; tui theme lists them")),
+        ["add", from] => theme_add(from),
+        _ => {
+            eprintln!("tui: use tui theme, tui theme new NAME [FROM], or tui theme add FILE|URL");
+            return 2;
+        }
+    };
+    match made {
+        Ok(n) => {
+            println!("Saved {}\nUse it with: tui ctl theme {n}", theme::file(&n).display());
+            0
+        }
+        Err(e) => {
+            eprintln!("tui: {e}");
+            1
+        }
+    }
+}
+
+fn theme_add(from: &str) -> Result<String, String> {
+    let s = if from.starts_with("https://") || from.starts_with("http://") {
+        update::fetch(from)?
+    } else {
+        std::fs::read_to_string(from).map_err(|e| format!("{from}: {e}"))?
+    };
+    let (d, errs) = theme::Draft::parse(&s).map_err(|e| format!("{from} is not a theme: {e}"))?;
+    errs.iter().for_each(|e| eprintln!("tui: {e}"));
+    if let Some(t) = theme::trouble(&d.theme()) {
+        eprintln!("tui: {t}");
+    }
+    let file = from.split(['?', '#']).next().unwrap_or(from).rsplit('/').next().unwrap_or("");
+    theme::create(file.rsplit_once('.').map_or(file, |x| x.0), &d)
+}
+
+/// Run the newest copy of this program in this one's place.
+fn again() -> std::io::Error {
+    use std::os::unix::process::CommandExt;
+    std::process::Command::new(update::program()).env("TUI_RESTORE", "1").exec()
+}
+
 fn start(open: Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    // Set by a restart, and not for the programs started from here.
+    let back = std::env::var_os("TUI_RESTORE").is_some();
+    // SAFETY: nothing else runs yet that could read the environment.
+    unsafe { std::env::remove_var("TUI_RESTORE") };
     let console = std::env::var("TERM").as_deref() == Ok("linux");
     let (tx, rx) = channel::<Msg>();
     let hook = std::panic::take_hook();
@@ -159,8 +228,13 @@ fn start(open: Vec<std::path::PathBuf>) -> std::io::Result<()> {
         let _ = tx.send(Msg::Notify { title: "tui ctl is unavailable".into(), body: e.to_string(), urgent: false });
     }
     dbus::serve(tx.clone());
-    let r = shell::run(render::Renderer::new(render::detect_depth(), console), (w as i32, h as i32), rx, tx, open);
+    let r = shell::run(render::Renderer::new(render::detect_depth(), console), (w as i32, h as i32), rx, tx, open, back);
     leave();
     ipc::cleanup();
-    r
+    if r? {
+        // Let the terminals hang up on their programs first.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        return Err(again());
+    }
+    Ok(())
 }

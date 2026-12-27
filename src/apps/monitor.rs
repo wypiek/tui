@@ -322,4 +322,8 @@ impl App for Monitor {
         let now = Some(cx.sys.stats.lock().unwrap().samples);
         std::mem::replace(&mut self.seen, now) != now
     }
+
+    fn saved(&self) -> Option<super::Saved> {
+        Some(super::Saved::new("monitor", None))
+    }
 }

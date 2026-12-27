@@ -174,4 +174,8 @@ impl App for Snake {
     fn fps(&self) -> u32 {
         if self.dead || self.paused { 0 } else { 30 }
     }
+
+    fn saved(&self) -> Option<super::Saved> {
+        Some(super::Saved::new("snake", None))
+    }
 }

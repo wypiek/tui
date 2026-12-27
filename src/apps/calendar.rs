@@ -128,4 +128,8 @@ impl App for Calendar {
     fn fps(&self) -> u32 {
         1
     }
+
+    fn saved(&self) -> Option<super::Saved> {
+        Some(super::Saved::new("calendar", None))
+    }
 }

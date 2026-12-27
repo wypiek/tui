@@ -35,6 +35,10 @@ pub struct Config {
     pub desktop_clock: bool,
     pub clock_24h: bool,
     pub splash: bool,
+    /// Open what was open last time.
+    pub restore: bool,
+    /// Look for a new version once a day.
+    pub update_check: bool,
     pub workspaces: usize,
     pub tiling: bool,
     pub gap: i32,
@@ -120,6 +124,8 @@ impl Default for Config {
             desktop_clock: true,
             clock_24h: true,
             splash: true,
+            restore: true,
+            update_check: true,
             workspaces: 4,
             tiling: false,
             gap: 1,
@@ -155,11 +161,15 @@ pub fn state_dir() -> PathBuf {
 impl Config {
     /// Load the config, returning readable problems alongside it.
     pub fn load() -> (Config, Vec<String>) {
-        match std::fs::read_to_string(path()) {
+        // Your themes first, since the settings may name one.
+        let mut errs = crate::theme::scan();
+        let (c, e) = match std::fs::read_to_string(path()) {
             Ok(s) => Self::from_toml(&s),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::default(), vec![]),
             Err(e) => (Config::default(), vec![format!("cannot read config: {e}")]),
-        }
+        };
+        errs.extend(e);
+        (c, errs)
     }
 
     pub fn from_toml(s: &str) -> (Config, Vec<String>) {
@@ -233,7 +243,7 @@ impl Config {
             if of.contains(&v) { Ok(v.into()) } else { Err(format!("{k} must be one of {}", of.join(", "))) }
         }
         match key {
-            "theme" => self.theme = one(key, v, &crate::theme::names())?,
+            "theme" => self.theme = one(key, v, &crate::theme::names().iter().map(String::as_str).collect::<Vec<_>>())?,
             "wallpaper" => self.wallpaper = one(key, v, crate::wallpaper::NAMES)?,
             "screensaver" => self.screensaver = one(key, v, crate::wallpaper::NAMES)?,
             "border" => self.border = one(key, v, &crate::gfx::BORDER_STYLES)?,
@@ -246,6 +256,8 @@ impl Config {
             "desktop_clock" => self.desktop_clock = flag(key, v)?,
             "clock_24h" => self.clock_24h = flag(key, v)?,
             "splash" => self.splash = flag(key, v)?,
+            "restore" => self.restore = flag(key, v)?,
+            "update_check" => self.update_check = flag(key, v)?,
             "workspaces" => self.workspaces = num(key, v, 1, 9)? as usize,
             "tiling" => self.tiling = flag(key, v)?,
             "gap" => self.gap = num(key, v, 0, 4)? as i32,
