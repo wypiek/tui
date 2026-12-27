@@ -247,7 +247,7 @@ impl App for Settings {
                 };
                 b.text(2, y, if cur { "●" } else { "○" }, Style::fg(if cur { th.accent } else { th.border }));
                 let e = b.text(4, y, n, Style::fg(th.text));
-                if self.tab == BAR {
+                if self.tab == BAR && cx.config.widgets.contains(n) {
                     let s = widget::state(n).map(|s| widget::pieces(&s.line, lw - 5 - e, th)).unwrap_or_default();
                     let mut x = lw - 3 - s.iter().map(|p| text_width(&p.0)).sum::<i32>();
                     for (t, st) in s {
@@ -298,7 +298,7 @@ impl App for Settings {
                     Some(_) => ("In the bar".into(), Style::fg(th.good)),
                 };
                 let mut y = self.first;
-                for (s, st) in [(w.name.as_str(), Style::fg(th.accent).bold()), (&w.about, Style::fg(th.text)), ("", st), (&state, st), ("", st), (w.command.trim(), Style::fg(th.muted))] {
+                for (s, st) in [(w.name.as_str(), Style::fg(th.accent).bold()), (&w.about, Style::fg(th.text)), ("", st), (&state, st), ("", st), (if w.native { "Anywhere: tui ctl music play, next or prev. These work as key bindings too" } else { w.command.trim() }, Style::fg(th.muted))] {
                     if s.is_empty() {
                         y += 1;
                     }
@@ -356,6 +356,7 @@ impl App for Settings {
             Some(n) if self.tab == 0 && theme::is_user(n) => "One of yours".to_string(),
             Some(_) if self.tab == 0 => "Colours for everything, terminals included".to_string(),
             Some(_) if self.tab == BAR => match self.widget() {
+                Some(w) if w.native => "Comes with TUI, and works with any player, browsers included".into(),
                 Some(w) if w.own => format!("Yours, in {}", crate::cmd::tilde(&widget::file(&w.name))),
                 _ => "Comes with TUI. E makes a copy you can change".into(),
             },
@@ -371,6 +372,9 @@ impl App for Settings {
         }
         if self.tab == BAR && self.widget().is_some() {
             h = vec![("Enter", "on or off"), ("[ ]", "move"), ("E", "edit"), ("N", "make your own"), ("Tab", "next page")];
+            if self.widget().is_some_and(|w| w.native) {
+                h.remove(2);
+            }
             if self.widget().is_some_and(|w| w.own) {
                 h.insert(3, ("X", "delete"));
             }
@@ -385,6 +389,7 @@ impl App for Settings {
             let by = match k.code {
                 KeyCode::Char('[') => -1,
                 KeyCode::Char(']') => 1,
+                KeyCode::Char('e') if w.native => return cx.toast("Nothing to edit", "This widget is part of TUI"),
                 KeyCode::Char('e') => return cx.cmd(Cmd::WidgetEdit(w.name)),
                 KeyCode::Char('r') => return cx.cmd(Cmd::WidgetRefresh(w.name)),
                 KeyCode::Char('x') | KeyCode::Delete if w.own => {

@@ -207,6 +207,11 @@ fn catalogue(cfg: &Config, installed: &Installed, windows: Vec<(u32, String, Str
     for t in crate::theme::names() {
         v.push(Item::new("%%", &format!("Theme {t}"), if crate::theme::is_user(&t) && cfg.theme != t { "One of yours" } else if cfg.theme == t { "In use" } else { "Change every colour" }, "theme", Cmd::Theme(t)).alias("colour color").weigh(-20));
     }
+    v.extend([
+        act("Play or pause", "Whatever is playing, or was last", Cmd::Music("play".into())).alias("music song stop"),
+        act("Next song", "In whatever is playing", Cmd::Music("next".into())).alias("music skip track"),
+        act("Previous song", "In whatever is playing", Cmd::Music("prev".into())).alias("music back track"),
+    ]);
     v.push(act("Bar widgets", "Choose what the bar shows, or make your own", Cmd::App("widgets".into())).alias("panel applet"));
     for w in crate::widget::all() {
         let on = cfg.widgets.contains(&w.name);

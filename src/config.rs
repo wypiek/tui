@@ -139,7 +139,7 @@ impl Default for Config {
             screensaver: "warp".into(),
             apps: vec![],
             autostart: vec![],
-            widgets: vec![],
+            widgets: vec!["music".into()],
             keys: default_keys(),
         }
     }
@@ -199,6 +199,7 @@ impl Config {
                 },
                 ("widgets", v) => match v.try_into::<Vec<String>>() {
                     Ok(a) => {
+                        c.widgets.clear();
                         errs.extend(a.iter().filter(|n| crate::widget::get(n).is_none()).map(|n| format!("widgets: there is none called {n}")));
                         // One of each. Unknown ones stay, in case the file turns up.
                         a.into_iter().for_each(|n| if !c.widgets.contains(&n) { c.widgets.push(n) });

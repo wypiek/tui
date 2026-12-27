@@ -10,13 +10,15 @@ use chrono::Local;
 struct Bit {
     text: String,
     st: Style,
+    /// What a click on just this part does.
+    hit: Option<Hit>,
 }
 
 /// Width of a window reduced to its badge.
 const BADGE: i32 = 6;
 
 fn bit(text: impl Into<String>, st: Style) -> Bit {
-    Bit { text: text.into(), st }
+    Bit { text: text.into(), st, hit: None }
 }
 
 fn width(v: &[Bit]) -> i32 {
@@ -132,6 +134,15 @@ impl Desktop {
         const GAUGE: usize = 6;
         for (i, n) in self.cfg.widgets.iter().enumerate() {
             let Some(w) = crate::widget::get(n) else { continue };
+            if w.native {
+                let m = crate::music::now();
+                if !m.title.is_empty() {
+                    let button = |t: &str, on: bool, c: &str| Bit { text: format!(" {t} "), st: Style::fg(if on { th.accent } else { faint }).bold(), hit: on.then(|| Hit::Cmd(Cmd::Music(c.into()))) };
+                    let title = Bit { text: format!(" {}", ellipsize(&m.title, w.width)), st: if m.playing { plain } else { dim }, hit: None };
+                    items.push((99 - i.min(90) as u8, vec![button("«", m.prev, "prev"), button(if m.playing { "║" } else { "►" }, true, "play"), button("»", m.next, "next"), title], Hit::Widget(n.clone())));
+                }
+                continue;
+            }
             let bits: Vec<Bit> = crate::widget::state(n).map(|s| crate::widget::pieces(&s.line, w.width, th)).unwrap_or_default().into_iter().map(|(t, st)| bit(t, st)).collect();
             if !bits.is_empty() {
                 // You chose these, so they outlast the measurements, the first one longest.
@@ -161,9 +172,33 @@ impl Desktop {
         }
         const GAP: i32 = 3;
         let size = |v: &[(u8, Vec<Bit>, Hit)]| v.iter().map(|i| width(&i.1) + GAP).sum::<i32>() - GAP + 4;
+        let song = |v: &[(u8, Vec<Bit>, Hit)]| v.iter().position(|i| i.1.len() == 4 && i.1[3].hit.is_none() && i.1[1].hit.is_some());
+        let title = song(&items).map(|k| items[k].1[3].text.clone());
         while !items.is_empty() && right - size(&items) < keep {
+            let over = keep - (right - size(&items));
             let low = items.iter().map(|i| i.0).min();
+            // A song's name gives way before anything else goes, down to a few words,
+            // and all of it before the buttons do.
+            if let Some(k) = song(&items) {
+                let (rank, bits, _) = &mut items[k];
+                let least = if Some(*rank) == low { 0 } else { 15 };
+                let w = text_width(&bits[3].text);
+                if w > least {
+                    let to = (w - over).max(least);
+                    bits[3].text = if to < 6 { String::new() } else { ellipsize(&bits[3].text, to) };
+                    continue;
+                }
+            }
             items.retain(|i| Some(i.0) != low);
+        }
+        // What went may have left more room than was needed.
+        if let (Some(k), Some(full)) = (song(&items), title) {
+            let spare = right - size(&items) - keep;
+            let t = &mut items[k].1[3].text;
+            let to = text_width(t) + spare;
+            if to >= 6 {
+                *t = ellipsize(&full, to);
+            }
         }
         if !items.is_empty() {
             let w = size(&items);
@@ -179,7 +214,15 @@ impl Desktop {
                     s.fill(r, lit);
                 }
                 let label = if matches!(hit, Hit::Widget(_)) { String::new() } else { bits[0].text.clone() };
-                for b in &bits {
+                for b in bits {
+                    let part = Rect::new(x, y, text_width(&b.text), 1);
+                    if let Some(h) = b.hit {
+                        if self.over(part) {
+                            s.fill(part, lit.mix(th.accent, 0.25));
+                        }
+                        // Found before the widget around it.
+                        hits.push((part, h));
+                    }
                     x = s.text(x, y, &b.text, b.st);
                 }
                 if label == "cpu " {

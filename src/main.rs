@@ -10,6 +10,7 @@ mod gfx;
 mod icons;
 mod ipc;
 mod keys;
+mod music;
 mod render;
 mod runner;
 mod session;
@@ -56,6 +57,7 @@ Commands for ctl:
   theme NAME|next|prev
   wallpaper NAME|next|prev
   widget on|off|refresh NAME
+  music play|next|prev  the buttons of whatever is playing
   set KEY VALUE         change a setting, as in config.toml
   workspace N|next|prev, send N
   windows               list windows; activate ID brings one forward
@@ -259,6 +261,17 @@ fn widget_add(cfg: &config::Config, from: &str) -> Result<(), String> {
 
 fn widget_test(name: &str) -> Result<(), String> {
     let w = widget::get(name).ok_or_else(|| format!("no widget `{name}`; tui widget lists them"))?;
+    if w.native {
+        let n = music::look();
+        return match n.error {
+            Some(e) => Err(e),
+            None if n.title.is_empty() => Err("nothing is playing".into()),
+            None => {
+                println!("{}{}", n.title, if n.playing { "" } else { " (paused)" });
+                Ok(())
+            }
+        };
+    }
     let t = std::time::Instant::now();
     let end = runner::test(&w, &mut |l| println!("{l}{}", if l.contains('\x1b') { "\x1b[0m" } else { "" }));
     match end.error {

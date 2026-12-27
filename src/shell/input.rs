@@ -527,15 +527,20 @@ impl Desktop {
             Hit::Volume if scroll != 0 => self.run_cmd(Cmd::Volume(if scroll > 0 { "+5" } else { "-5" }.into())),
             Hit::Volume if left => self.run_cmd(Cmd::Volume("mute".into())),
             Hit::Cmd(Cmd::Workspace(_)) if scroll != 0 => self.run_cmd(Cmd::WorkspaceRel(-scroll)),
-            Hit::Cmd(c) if left => self.run_cmd(c),
             Hit::Inbox if left => {
                 self.overlay = Overlay::Inbox(0);
                 self.unread = 0;
                 self.toasts.clear();
                 self.dirty = true;
             }
+            // The buttons act on a left click. Elsewhere they are part of their widget.
+            Hit::Cmd(Cmd::Music(_)) if !left => self.bar_mouse(Hit::Widget(crate::widget::MUSIC.into()), m),
+            Hit::Cmd(c) if left => self.run_cmd(c),
             Hit::Widget(n) => {
                 let Some(w) = crate::widget::get(&n) else { return };
+                if w.native && scroll != 0 {
+                    return self.bar_mouse(Hit::Volume, m);
+                }
                 let act = match scroll {
                     1 => w.up.clone(),
                     -1 => w.down.clone(),
@@ -547,6 +552,7 @@ impl Desktop {
                             self.notify("Copied", &s, false);
                             Some(Cmd::Copy(s))
                         }
+                        None if w.native => Some(Cmd::Music("play".into())),
                         None => Some(Cmd::WidgetRefresh(n.clone())),
                     },
                     _ => None,
@@ -556,17 +562,10 @@ impl Desktop {
                     // What it did may change what there is to show.
                     crate::widget::refresh(&n, std::time::Duration::from_millis(400));
                 } else if m.kind == MouseEventKind::Down(MouseButton::Right) {
-                    let y = if self.cfg.bar == "bottom" { self.screen.h - 6 } else { 1 };
-                    self.popup(
-                        m.column as i32,
-                        y,
-                        vec![
-                            ("Refresh".into(), Cmd::WidgetRefresh(n.clone())),
-                            ("Edit".into(), Cmd::WidgetEdit(n.clone())),
-                            ("Take out of the bar".into(), Cmd::Widget(n, false)),
-                            ("All widgets".into(), Cmd::App("widgets".into())),
-                        ],
-                    );
+                    let y = if self.cfg.bar == "bottom" { self.screen.h - if w.native { 5 } else { 7 } } else { 1 };
+                    let mut v: Vec<(String, Cmd)> = if w.native { vec![] } else { vec![("Refresh".into(), Cmd::WidgetRefresh(n.clone())), ("Edit".into(), Cmd::WidgetEdit(n.clone()))] };
+                    v.extend([("Take out of the bar".into(), Cmd::Widget(n, false)), ("All widgets".into(), Cmd::App("widgets".into()))]);
+                    self.popup(m.column as i32, y, v);
                 }
             }
             Hit::Task(id) if left => {

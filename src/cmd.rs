@@ -84,6 +84,8 @@ pub enum Cmd {
     /// Open a widget's file, on a copy when it is one of ours.
     WidgetEdit(String),
     WidgetDrop(String),
+    /// play, next or prev
+    Music(String),
     Set(String, String),
     Lock,
     Screensaver,
@@ -185,6 +187,10 @@ impl Cmd {
                     _ => return Err("`widget` needs on, off or refresh, and a name".into()),
                 }
             }
+            "music" => match rest {
+                "play" | "next" | "prev" => Cmd::Music(rest.into()),
+                _ => return Err("`music` needs play, next or prev".into()),
+            },
             "set" => {
                 let (k, v) = rest.split_once(char::is_whitespace).ok_or("`set` needs a key and a value")?;
                 Cmd::Set(k.into(), v.trim().into())

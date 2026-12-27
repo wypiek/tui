@@ -4,7 +4,10 @@ The newest section is what `tui update` shows, so keep it short and plain.
 
 ## 0.3.0
 
-- Widgets for the bar: the song playing, the weather, your to-do list, free space,
+- Music control in the bar: what is playing, with buttons for back, pause and next.
+  It works with music players and browsers, and shows only while there is something
+  to control. `tui ctl music play`, `next` and `prev` do the same from a key or script.
+- Widgets for the bar: the weather, your to-do list, free space,
   waiting system updates and more. Turn them on in Settings, on the new Bar page.
 - Make your own widget: a small file that runs a command and shows what it prints.
 - `tui widget add` takes a widget someone else made, and shows it to you first.

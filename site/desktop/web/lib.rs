@@ -9,6 +9,7 @@ mod config;
 mod gfx;
 mod icons;
 mod keys;
+mod music;
 mod render;
 mod runner;
 mod session;

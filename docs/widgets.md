@@ -2,7 +2,8 @@
 
 A widget is a file in `~/.config/tui/widgets`, such as `mail.toml` for a widget called
 `mail`. Name it with small letters, digits and dashes. A file with the name of a
-built-in widget replaces it, and deleting the file brings the original back.
+built-in widget replaces it, and deleting the file brings the original back. `music` is
+the one widget with no file, because its buttons are part of TUI.
 
 | Name | What it does | If you leave it out |
 |---|---|---|

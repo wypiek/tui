@@ -28,6 +28,8 @@ pub struct Widget {
     pub down: Option<Cmd>,
     /// One of yours, or changed by you.
     pub own: bool,
+    /// Done by TUI itself, with no command.
+    pub native: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,7 +48,6 @@ pub struct State {
 }
 
 const OURS: &[(&str, &str)] = &[
-    ("song", include_str!("widgets/song.toml")),
     ("weather", include_str!("widgets/weather.toml")),
     ("todo", include_str!("widgets/todo.toml")),
     ("disk", include_str!("widgets/disk.toml")),
@@ -108,6 +109,7 @@ impl Widget {
             up: None,
             down: None,
             own: true,
+            native: false,
         };
         let mut errs = vec![];
         for (k, v) in &t {
@@ -158,15 +160,20 @@ impl Widget {
     }
 }
 
+/// The one that is more than a line of text; see `music`.
+pub const MUSIC: &str = "music";
+
 fn ours() -> impl Iterator<Item = Widget> {
-    OURS.iter().map(|(n, s)| Widget { own: false, ..Widget::parse(n, s).expect("ours").0 })
+    let m = Widget::parse(MUSIC, "about = \"What is playing, with buttons for back, pause and next. Scroll over it for the volume\"\ncommand = \"-\"").expect("ours").0;
+    let m = Widget { own: false, native: true, command: String::new(), ..m };
+    std::iter::once(m).chain(OURS.iter().map(|(n, s)| Widget { own: false, ..Widget::parse(n, s).expect("ours").0 }))
 }
 
 /// The widgets TUI comes with, then yours.
 pub fn all() -> Vec<Widget> {
     let user = USER.read().unwrap();
     let mut v: Vec<Widget> = ours().map(|w| user.iter().find(|u| u.name == w.name).cloned().unwrap_or(w)).collect();
-    v.extend(user.iter().filter(|u| !OURS.iter().any(|o| o.0 == u.name)).cloned());
+    v.extend(user.iter().filter(|u| u.name != MUSIC && !OURS.iter().any(|o| o.0 == u.name)).cloned());
     v
 }
 
@@ -220,7 +227,10 @@ pub fn scan() -> Vec<String> {
 
 /// Run exactly these: start the new, stop the gone, restart the changed.
 pub fn sync(names: &[String], wake: &Arc<dyn Fn() + Send + Sync>) {
-    let want: BTreeMap<String, Widget> = names.iter().filter_map(|n| get(n)).map(|w| (w.name.clone(), w)).collect();
+    if names.iter().filter_map(|n| get(n)).any(|w| w.native) {
+        crate::music::start(wake.clone());
+    }
+    let want: BTreeMap<String, Widget> = names.iter().filter_map(|n| get(n)).filter(|w| !w.native).map(|w| (w.name.clone(), w)).collect();
     let mut live = LIVE.lock().unwrap();
     live.retain(|n, (w, _)| want.get(n) == Some(w));
     for (n, w) in want {
@@ -245,6 +255,10 @@ pub fn refresh(name: &str, after: Duration) {
 
 /// What a widget in the bar shows now.
 pub fn state(name: &str) -> Option<State> {
+    if get(name).is_some_and(|w| w.native) {
+        let n = crate::music::now();
+        return Some(State { line: n.title, error: n.error });
+    }
     LIVE.lock().unwrap().get(name).map(|(_, r)| r.state())
 }
 
@@ -265,6 +279,9 @@ pub fn blank(name: &str) -> Result<String, String> {
 pub fn adopt(name: &str) -> Result<PathBuf, String> {
     let p = file(name);
     if !p.exists() {
+        if name == MUSIC {
+            return Err("music is part of TUI, with no file to edit".into());
+        }
         let (_, s) = OURS.iter().find(|o| o.0 == name).ok_or_else(|| format!("there is no widget called {name}"))?;
         write(name, s)?;
     }

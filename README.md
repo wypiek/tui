@@ -183,7 +183,7 @@ these on and off with Enter:
 
 | Widget | What it shows | A click |
 |---|---|---|
-| `song` | what is playing, using `playerctl` | pauses; scroll to change the song |
+| `music` | what is playing, with `«` `║` `»` buttons; on from the start | the buttons go back, pause and skip; scroll for the volume |
 | `weather` | the weather where you are, from [wttr.in](https://wttr.in), which sees your address | shows the forecast |
 | `todo` | the first line of `~/todo.txt` | opens it |
 | `disk` | free space | opens your home folder |
@@ -191,7 +191,7 @@ these on and off with Enter:
 | `address` | this computer's address on your network | copies it |
 | `utc` | the time somewhere else | |
 
-None are on until you turn them on. When the bar gets crowded, the ones on the
+The others are off until you turn them on. When the bar gets crowded, the ones on the
 right make way first.
 
 A widget is one small file in `~/.config/tui/widgets`. It names a command, and the
@@ -274,6 +274,7 @@ cargo clippy --all-targets -- -D warnings
 | `src/wallpaper.rs`, `src/theme.rs` | the scenes and the colours |
 | `src/session.rs`, `src/update.rs` | remembering windows, and getting new versions |
 | `src/widget.rs`, `src/runner.rs`, `src/widgets` | the bar's widgets, and running them |
+| `src/music.rs` | the music widget, and talking to players |
 | `src/render.rs` | turns each frame into the fewest bytes that change the screen |
 | `site` | the web page, with the desktop itself running in it |
 

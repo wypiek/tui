@@ -8,6 +8,7 @@ license = "GPL-3.0-only"
 alacritty_terminal = "0.26.0"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 crossterm = "0.29.0"
+futures-core = "0.3.34"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 libc = "0.2.192"
 serde = { version = "1.0.230", features = ["derive"] }

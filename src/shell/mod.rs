@@ -1152,6 +1152,14 @@ impl Desktop {
                 }
             }
             Cmd::WidgetRefresh(n) => widget::refresh(&n, std::time::Duration::ZERO),
+            Cmd::Music(what) => {
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = crate::music::press(&what) {
+                        let _ = tx.send(Msg::Notify { title: "Nothing to play".into(), body: e, urgent: false });
+                    }
+                });
+            }
             Cmd::WidgetNew => match widget::blank("mine") {
                 Ok(n) => {
                     self.edit(widget::file(&n));

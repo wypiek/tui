@@ -45,7 +45,7 @@ impl Server {
 }
 
 /// Drive one future on this thread. zbus runs its own I/O elsewhere.
-fn block_on<F: Future>(f: F) -> F::Output {
+pub fn block_on<F: Future>(f: F) -> F::Output {
     struct Park(std::thread::Thread);
     impl std::task::Wake for Park {
         fn wake(self: std::sync::Arc<Self>) {

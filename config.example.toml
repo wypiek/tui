@@ -12,9 +12,9 @@ wallpaper_fps = 12          # 0 holds the scene still
 
 border = "rounded"          # rounded, sharp, heavy, double, ascii
 bar = "top"                 # top, bottom
-# In the bar, left to right: song, weather, todo, disk, packages, address, utc, or one
+# In the bar, left to right: music, weather, todo, disk, packages, address, utc, or one
 # of yours from ~/.config/tui/widgets
-widgets = []
+widgets = ["music"]
 shadows = true
 glass = 0                   # window transparency in percent, up to 60
 animations = true
