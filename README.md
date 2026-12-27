@@ -2,9 +2,10 @@
 
 <p align="center">A Linux desktop made of text.</p>
 
-[![The camera flies through a broken television and into the desktop](docs/trailer.webp)](https://github.com/wypiek/tui/raw/HEAD/site/media/trailer.mp4)
+[![A pile of letters spins up into the word TUI, with an orange cursor as the I](docs/trailer.webp)](https://github.com/wypiek/tui/raw/HEAD/site/media/trailer.mp4)
 
-*From the trailer. Click to download all of it: 56 seconds, 12 MB, with sound.*
+*From the trailer. Click to download all of it: 65 seconds, 18 MB, with sound.
+It has flashing lights. Music: "Dancing Nihilist" (slowed) by pathetic240px.*
 
 Windows, workspaces, a taskbar, apps, notifications and a lock screen, all drawn
 in characters over moving ASCII scenery.
@@ -187,3 +188,4 @@ it. If you pass on a changed version, its source has to come with it under the
 same licence. It comes with no warranty.
 
 The fonts and libraries in `site` have licences of their own, kept next to them.
+The music in the trailer belongs to pathetic240px and is not covered by the GPL.
