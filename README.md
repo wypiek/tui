@@ -1,12 +1,13 @@
-# TUI
+<h1 align="center"><img src="docs/logo.svg" alt="TUI" width="400"></h1>
 
-A Linux desktop made of text. Windows, workspaces, a taskbar, apps,
-notifications and a lock screen, all drawn in characters over moving ASCII
-scenery.
+<p align="center">A Linux desktop made of text.</p>
 
 [![The camera flies through a broken television and into the desktop](docs/trailer.webp)](https://github.com/wypiek/tui/raw/HEAD/site/media/trailer.mp4)
 
 *From the trailer. Click to download all of it: 56 seconds, 12 MB, with sound.*
+
+Windows, workspaces, a taskbar, apps, notifications and a lock screen, all drawn
+in characters over moving ASCII scenery.
 
 It runs in the terminal you already have, over SSH, on the bare Linux console
 with no graphics at all, or as a session on the login screen. It is a single
@@ -177,3 +178,12 @@ The web page is static, so any web server or host will do. To try it here, run
 `python3 -m http.server -d site` and open <http://localhost:8000>. After
 changing `src`, run `site/desktop/build.sh` to rebuild the desktop in the page;
 it needs python3 and `rustup target add wasm32-wasip1`.
+
+## Licence
+
+Copyright (C) 2026 wypiek. TUI is free software under the
+[GNU General Public License, version 3](LICENSE): use it, change it and share
+it. If you pass on a changed version, its source has to come with it under the
+same licence. It comes with no warranty.
+
+The fonts and libraries in `site` have licences of their own, kept next to them.
