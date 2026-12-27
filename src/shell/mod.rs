@@ -182,6 +182,11 @@ pub struct Desktop {
 }
 
 pub fn run(rend: Renderer, size: (i32, i32), rx: Receiver<Msg>, tx: Sender<Msg>, open: Vec<PathBuf>) -> std::io::Result<()> {
+    start(rend, size, tx, open).main(rx)
+}
+
+/// Bring up a session. `run` drives it here; the web build drives it from the page.
+pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBuf>) -> Desktop {
     let (cfg, errs) = Config::load();
     let pending = Arc::new(AtomicBool::new(false));
     let wake: Waker = {
@@ -273,7 +278,7 @@ pub fn run(rend: Renderer, size: (i32, i32), rx: Receiver<Msg>, tx: Sender<Msg>,
         let _ = std::fs::create_dir_all(crate::config::state_dir());
         let _ = std::fs::write(first, "");
     }
-    d.main(rx)
+    d
 }
 
 impl Desktop {
@@ -295,14 +300,17 @@ impl Desktop {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
-            self.idle();
-            let now = self.now();
-            if self.dirty && now - self.drawn < FRAME * 0.8 {
-                continue;
-            }
-            if self.needs_frame(now) {
-                self.frame(now)?;
-            }
+            self.turn()?;
+        }
+        Ok(())
+    }
+
+    /// Whatever is due now: idle timers, then a frame if anything changed.
+    pub fn turn(&mut self) -> std::io::Result<()> {
+        self.idle();
+        let now = self.now();
+        if !(self.dirty && now - self.drawn < FRAME * 0.8) && self.needs_frame(now) {
+            self.frame(now)?;
         }
         Ok(())
     }
@@ -388,7 +396,7 @@ impl Desktop {
         }
     }
 
-    fn handle(&mut self, m: Msg) {
+    pub fn handle(&mut self, m: Msg) {
         match m {
             Msg::Input(e) => self.event(e),
             Msg::Wake => {

@@ -122,6 +122,13 @@ make; tui ctl notify "make: $?"
 - **Combining accents** and emoji built from several characters lose their extra
   parts in terminal windows.
 
+## The web page
+
+`site/` is a static page with the desktop itself running in it: open it through
+any web server, or put the folder on any host. `site/install.sh` is the script
+behind its install command. After changing `src`, run `site/desktop/build.sh` to
+rebuild `site/tui.wasm`; it needs the `wasm32-wasip1` target and python3.
+
 ## Development
 
 ```sh

@@ -184,6 +184,8 @@ impl Renderer {
     /// Present `next`. `cursor` places the hardware cursor, or hides it.
     pub fn flush(&mut self, next: &mut Buffer, cursor: Option<(i32, i32, CursorShape)>) -> io::Result<()> {
         normalize_wide(next);
+        // A window hanging off the edge can have its cursor off the screen too.
+        let cursor = cursor.filter(|&(x, y, _)| next.area().contains(x, y));
         if self.full || self.prev.w != next.w || self.prev.h != next.h {
             self.prev = Buffer::new(next.w, next.h);
             // Force every cell to differ.
@@ -306,6 +308,15 @@ mod tests {
         normalize_wide(&mut b);
         let s: String = b.cells.iter().map(|c| c.ch).collect();
         assert_eq!(s, " || ");
+    }
+
+    #[test]
+    fn a_cursor_off_the_screen_is_hidden() {
+        let mut r = Renderer::new(Depth::True, false);
+        for (x, y, shown) in [(-3, 1, false), (4, 0, false), (0, 2, false), (3, 1, true)] {
+            r.flush(&mut Buffer::new(4, 2), Some((x, y, CursorShape::Bar))).unwrap();
+            assert_eq!(r.cursor.is_some(), shown, "{x},{y}");
+        }
     }
 
     #[test]

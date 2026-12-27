@@ -1,0 +1,31 @@
+# The desktop itself, built for a web page. build.sh copies ../../src into gen/ and
+# swaps the few modules that need a real Linux for the ones in web/.
+[package]
+name = "tui-web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "gen/lib.rs"
+
+[dependencies]
+alacritty_terminal = { path = "shim/alacritty_terminal" }
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+crossterm = { path = "shim/crossterm" }
+image = { version = "0.25.10", default-features = false, features = ["png", "gif"] }
+libc = { path = "shim/libc" }
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+toml_edit = "0.25.22"
+unicode-width = "0.2.3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

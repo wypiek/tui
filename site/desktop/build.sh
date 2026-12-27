@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build the desktop for the site: ../tui.wasm, from the same source as the real thing.
+set -eu
+cd "$(dirname "$0")"
+rm -rf gen && cp -r ../../src gen
+rm gen/main.rs gen/ipc.rs gen/dbus.rs gen/conmouse.rs
+python3 - <<'PY'
+import re, pathlib
+real = pathlib.Path('../../src/sys.rs').read_text()
+types = real[real.index('#[derive(Clone, Debug, Default)]\npub struct Proc'):real.index('#[derive(Clone)]\npub struct Sys')]
+human = real[real.index('pub fn human('):real.index('#[cfg(test)]')]
+pathlib.Path('gen/sys.rs').write_text(pathlib.Path('web/sys.rs').read_text().replace('@TYPES@', types).replace('@HUMAN@', human))
+for a, b in (('render.rs', 'render.rs'), ('auth.rs', 'auth.rs'), ('web.rs', 'web.rs'), ('lib.rs', 'lib.rs'), ('terminal.rs', 'apps/terminal.rs')):
+    pathlib.Path('gen', b).write_text(pathlib.Path('web', a).read_text())
+
+def edit(name, *pairs):
+    f = pathlib.Path('gen', name); s = f.read_text()
+    for a, b in pairs:
+        assert a in s, f'{name}: `{a}` is gone; update build.sh'
+        s = s.replace(a, b)
+    f.write_text(s)
+
+# Threads and Unix calls the browser has no equivalent for.
+for f in ('shell/mod.rs', 'shell/input.rs', 'apps/files.rs', 'apps/viewer.rs'):
+    edit(f, ('std::thread::spawn(', 'crate::web::spawn('))
+s = pathlib.Path('gen/shell/mod.rs').read_text()
+i = s.index('    fn exec(&mut self, c: &str) {'); j = s.index('    fn ask(&mut self')
+s = s[:i] + '    fn exec(&mut self, _: &str) {\n        self.notify("Nothing to start here", "Other programs need the real thing", false);\n    }\n\n' + s[j:]
+pathlib.Path('gen/shell/mod.rs').write_text(s)
+edit('shell/mod.rs', ('std::thread::sleep(', 'crate::web::sleep('), ('"../../config.example.toml"', '"../../../../config.example.toml"'), ('d.rend.console && crate::conmouse::start(tx.clone())', 'false'),
+     ('    sys: Sys,\n    tx: Sender<Msg>,', '    pub sys: Sys,\n    pub tx: Sender<Msg>,'), ('    rend: Renderer,\n    screen', '    pub rend: Renderer,\n    screen'), ('    quit: bool,\n    splash', '    pub quit: bool,\n    splash'))
+edit('apps/files.rs', ('use std::os::unix::fs::{MetadataExt, PermissionsExt};', 'use crate::web::{MetaExt, PermExt};'), ('std::os::unix::fs::symlink(fs::read', 'crate::web::symlink(fs::read'), ('let _ = fs::set_permissions(root, fs::Permissions::from_mode(0o700));', ''), ('use std::os::unix::ffi::OsStrExt;', 'use crate::web::OsStrExt;'))
+PY
+cargo build --release --target wasm32-wasip1 "$@"
+cp "${CARGO_TARGET_DIR:-target}"/wasm32-wasip1/release/tui_web.wasm ../tui.wasm
+if command -v wasm-opt >/dev/null; then wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue ../tui.wasm -o ../tui.wasm; fi
+ls -l ../tui.wasm

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TUI, a Linux desktop made of text</title>
+<meta name="description" content="A Linux desktop environment drawn entirely in characters: windows, workspaces, a launcher, files, an editor and animated scenes. Try it in the page.">
+<meta name="theme-color" content="#0a0a09">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TUI, a Linux desktop made of text">
+<meta property="og:description" content="Windows, workspaces, apps and animated scenes, all drawn in characters. Try it in the page.">
+<meta property="og:image" content="media/card.jpg">
+<meta property="og:video" content="media/trailer.mp4">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%230a0a09' d='M0 0h9v9H0z'/%3E%3Cpath fill='%23ece8df' d='M1 2h7v2H1zM3.5 4h2v4h-2z'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/mono-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#install">Skip to install</a>
+
+<header class="bar">
+  <a class="mark" href="#top">TUI</a>
+  <nav aria-label="Page">
+    <a href="#trailer">Trailer</a>
+    <a href="#scenes">Scenes</a>
+    <a href="#keys">Keys</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/wypiek/tui">GitHub</a>
+  </nav>
+  <span class="deck" aria-hidden="true"><b id="mode">PLAY ▶</b> <span id="count">0:00:00</span></span>
+</header>
+
+<main id="top">
+<section class="stage" id="stage" aria-label="The desktop, live">
+  <div class="view" id="view">
+    <canvas id="tv" aria-hidden="true"></canvas>
+    <div class="live" id="live">
+      <textarea id="ghost" tabindex="-1" aria-hidden="true" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+      <canvas id="desk" tabindex="-1" role="application" aria-label="TUI running in this page. Click to use it, press Escape twice to leave."></canvas>
+    </div>
+    <div class="intro" id="intro">
+      <h1>A Linux desktop<br>made of text</h1>
+    </div>
+    <button class="quiet" id="skip">Skip</button>
+    <div class="desk-bar" id="deskbar">
+      <span class="go"><a class="btn" href="#install">Install</a> <a href="#trailer">Trailer</a></span>
+      <span class="say">This is running in your browser. Click it, type, drag the windows.</span>
+      <span class="do">
+        <button id="type" hidden>Keyboard</button>
+        <button data-ctl="launcher">Launcher</button><button data-ctl="terminal">Terminal</button><button data-ctl="files">Files</button><button data-ctl="snake">Snake</button><button data-ctl="tile">Tile</button><button data-ctl="theme next">Next theme</button><button data-ctl="wallpaper next">Next scene</button><button id="full">Full screen</button><button id="again">Replay the intro</button>
+      </span>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="about">
+  <p class="big">Real windows, workspaces and apps, drawn in characters. TUI runs in any terminal, on the bare console, or as the session you log in to.</p>
+</section>
+
+<section class="wrap" id="trailer">
+  <h2>The trailer</h2>
+  <p class="lead">Turn the sound on. The room is a render; everything on the desktop was recorded from the program itself.</p>
+  <figure class="tape">
+    <video controls playsinline preload="none" poster="media/poster.jpg" width="1920" height="1080"><source src="media/trailer.mp4" type="video/mp4"></video>
+  </figure>
+</section>
+
+<pre class="static" data-static aria-hidden="true"></pre>
+
+<section id="scenes" class="scenes">
+  <div class="wrap">
+    <h2>Eleven scenes, ten themes</h2>
+    <p class="lead">Any scene works in any theme, and programs in terminal windows take on the colours too. These are drawn live by the desktop's own code.</p>
+  </div>
+  <div class="scene"><canvas id="scene" role="img" aria-label="An animated scene drawn in characters"></canvas></div>
+  <div class="wrap pick">
+    <fieldset><legend>Scene</legend><div id="pick-scene"></div></fieldset>
+    <fieldset><legend>Theme</legend><div id="pick-theme"></div></fieldset>
+  </div>
+</section>
+
+<section class="wrap" id="inside">
+  <h2>What is in it</h2>
+  <dl class="list">
+    <div><dt>Windows</dt><dd>Drag them, snap them to an edge, tile them, spread them out in an overview, or send them to one of nine workspaces.</dd></div>
+    <div><dt>Launcher</dt><dd><kbd>Ctrl</kbd> <kbd>Space</kbd> finds apps, windows, files, settings and themes. It also does sums.</dd></div>
+    <div><dt>Terminal</dt><dd>Full colour, mouse and scrollback. vim, tmux and htop behave as they always do.</dd></div>
+    <div><dt>Files</dt><dd>Previews, image thumbnails, copy, cut and rename, and a trash you can undo.</dd></div>
+    <div><dt>Editor</dt><dd>Highlighting, find and undo, for when you only want to change one line.</dd></div>
+    <div><dt>And</dt><dd>An image viewer, system monitor, calendar, calculator, notifications, a lock screen, and snake.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap" id="where">
+  <h2>Where it runs</h2>
+  <div class="places">
+    <figure><pre aria-hidden="true">
+┌─ foot ────────[x]┐
+│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│
+│ ┌─ ~/ ─┐ ┌─ >_ ─┐│
+│ │      │ │ $ _  ││
+│ └──────┘ └──────┘│
+└──────────────────┘</pre><figcaption><b>In a terminal</b> A window on the desktop you already have.</figcaption></figure>
+    <figure><pre aria-hidden="true">
+ ┌────────────────┐
+ │ desk login: _  │
+ │                │
+ │   16 colours   │
+ └───────┬┬───────┘
+     ────┴┴────    </pre><figcaption><b>On the console</b> No graphics at all, just the text screen Linux boots to.</figcaption></figure>
+    <figure><pre aria-hidden="true">
+     .--------.
+     |  user  |
+     | ****** |
+     '--------'
+   Session: TUI  ▾
+      Wayland      </pre><figcaption><b>As your session</b> Pick it on the login screen. It runs full screen on Wayland, through cage.</figcaption></figure>
+    <figure><pre aria-hidden="true">
+ [here]      [there]
+    \           /
+     \   ssh   /
+      \_______/
+  a desktop, on a
+  machine far away  </pre><figcaption><b>Over SSH</b> It sends only what changed, so a slow line is fine.</figcaption></figure>
+  </div>
+  <p class="lead">One program of about 6 MB. At rest, with the scene moving, it uses about 1% of one core and 8 MB of memory.</p>
+</section>
+
+<pre class="static" data-static aria-hidden="true"></pre>
+
+<section class="wrap" id="keys">
+  <h2>Three keys to start with</h2>
+  <div class="keys">
+    <p><span><kbd>Ctrl</kbd> <kbd>Space</kbd></span> find anything</p>
+    <p><span><kbd>Alt</kbd> <kbd>Enter</kbd></span> open a terminal</p>
+    <p><span><kbd>Alt</kbd> <kbd>/</kbd></span> see every other shortcut</p>
+  </div>
+  <p class="lead">The mouse does everything as well. Shortcuts, startup programs and scripts all use the same commands:</p>
+<pre class="code"><code><i># ~/.config/tui/config.toml</i>
+autostart = ["terminal", "workspace 2", "run htop"]
+
+[keys]
+"alt+z" = "run htop"
+
+<i># from any script</i>
+tui ctl notify "Build finished" "All green"</code></pre>
+</section>
+
+<section class="wrap" id="install">
+  <h2>Install</h2>
+  <p class="lead">You need Linux, git and Rust. This fetches the source, builds it, and puts <code>tui</code> in <code>~/.local/bin</code>.</p>
+  <p class="away" id="away" hidden>TUI needs a Linux computer, so it cannot go on this phone. <button id="share">Send this to my computer</button></p>
+  <div class="cmd"><code id="cmd">curl -fsSL https://raw.githubusercontent.com/wypiek/tui/HEAD/site/install.sh | sh</code><button id="copy">Copy</button></div>
+  <fieldset class="opts"><legend>Options</legend>
+    <label><input type="radio" name="opt" value="" checked> Just for me</label>
+    <label><input type="radio" name="opt" value="--system"> For everyone, and on the login screen</label>
+    <label><input type="radio" name="opt" value="--remove"> Remove it</label>
+  </fieldset>
+  <details><summary>Read the script before you run it</summary><pre class="code script"><code id="script"><a href="install.sh">install.sh</a></code></pre></details>
+  <p>Or do it by hand:</p>
+<pre class="code"><code>git clone https://github.com/wypiek/tui
+cd tui
+./install.sh</code></pre>
+</section>
+</main>
+
+<footer class="wrap">
+  <pre class="end" aria-hidden="true">▀█▀ █ █ █
+ █  █ █ █
+ ▀  ▀▀▀ ▀</pre>
+  <p><a href="https://github.com/wypiek/tui">Source on GitHub</a><br><a href="#top" id="rewind">Rewind to the start</a></p>
+</footer>
+</body>
+</html>
