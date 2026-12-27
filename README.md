@@ -183,7 +183,7 @@ these on and off with Enter:
 
 | Widget | What it shows | A click |
 |---|---|---|
-| `music` | what is playing, with `«` `║` `»` buttons; on from the start | the buttons go back, pause and skip; scroll for the volume |
+| `music` | what is playing, with buttons; on from the start | the buttons go back, pause and skip; scroll for the volume |
 | `weather` | the weather where you are, from [wttr.in](https://wttr.in), which sees your address | shows the forecast |
 | `todo` | the first line of `~/todo.txt` | opens it |
 | `disk` | free space | opens your home folder |

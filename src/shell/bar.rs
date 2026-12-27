@@ -137,9 +137,10 @@ impl Desktop {
             if w.native {
                 let m = crate::music::now();
                 if !m.title.is_empty() {
-                    let button = |t: &str, on: bool, c: &str| Bit { text: format!(" {t} "), st: Style::fg(if on { th.accent } else { faint }).bold(), hit: on.then(|| Hit::Cmd(Cmd::Music(c.into()))) };
+                    // Solid shapes that nearly every font has, unlike the media symbols proper.
+                    let button = |t: &str, on: bool, col, c: &str| Bit { text: t.into(), st: Style::fg(if on { col } else { faint }), hit: on.then(|| Hit::Cmd(Cmd::Music(c.into()))) };
                     let title = Bit { text: format!(" {}", ellipsize(&m.title, w.width)), st: if m.playing { plain } else { dim }, hit: None };
-                    items.push((99 - i.min(90) as u8, vec![button("«", m.prev, "prev"), button(if m.playing { "║" } else { "►" }, true, "play"), button("»", m.next, "next"), title], Hit::Widget(n.clone())));
+                    items.push((99 - i.min(90) as u8, vec![button(" ◀◀ ", m.prev, th.text, "prev"), button(if m.playing { " ▌▌" } else { " ▶ " }, true, th.accent, "play"), button(" ▶▶ ", m.next, th.text, "next"), title], Hit::Widget(n.clone())));
                 }
                 continue;
             }
