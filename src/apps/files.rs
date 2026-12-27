@@ -652,7 +652,11 @@ impl Files {
 
 impl App for Files {
     fn title(&self) -> String {
-        tilde(&self.dir)
+        // The full path is at the top of the window already.
+        if self.dir == crate::cmd::home() {
+            return "Home".into();
+        }
+        self.dir.file_name().map_or_else(|| "/".into(), |n| n.to_string_lossy().into_owned())
     }
     fn icon(&self) -> &'static str {
         "~/"
