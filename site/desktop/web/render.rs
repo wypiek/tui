@@ -39,6 +39,15 @@ impl Renderer {
         self.frames = self.frames.wrapping_add(1);
         Ok(())
     }
+    pub fn host(&mut self, _: &str, _: bool, t: &Theme) {
+        self.set_theme(t);
+    }
+    pub fn record(&mut self, _: &std::path::Path) -> std::io::Result<()> {
+        Err(std::io::Error::other("A web page has nowhere to put it. It works in the real thing"))
+    }
+    pub fn stop(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
     pub fn raw(&mut self, s: &str) {
         self.raw.push_str(s);
     }

@@ -37,6 +37,10 @@ pub struct Config {
     pub splash: bool,
     /// Open what was open last time.
     pub restore: bool,
+    /// Plain `tui` leaves the desktop running, and comes back to it.
+    pub keep_running: bool,
+    /// Say when a command that took this many seconds is done. 0 is never.
+    pub notify_after: u32,
     /// Look for a new version once a day.
     pub update_check: bool,
     pub workspaces: usize,
@@ -89,6 +93,12 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("alt+o", "overview"),
     ("alt+g", "desktop"),
     ("alt+v", "paste"),
+    ("alt+shift+v", "clipboard"),
+    ("alt+d", "dropdown"),
+    ("f12", "dropdown"),
+    ("alt+shift+s", "capture"),
+    ("print", "capture"),
+    ("alt+shift+d", "detach"),
     ("alt+x", "power"),
     ("ctrl+alt+l", "lock"),
     ("alt+/", "keys"),
@@ -127,6 +137,8 @@ impl Default for Config {
             clock_24h: true,
             splash: true,
             restore: true,
+            keep_running: false,
+            notify_after: 10,
             update_check: true,
             workspaces: 4,
             tiling: false,
@@ -270,6 +282,8 @@ impl Config {
             "clock_24h" => self.clock_24h = flag(key, v)?,
             "splash" => self.splash = flag(key, v)?,
             "restore" => self.restore = flag(key, v)?,
+            "keep_running" => self.keep_running = flag(key, v)?,
+            "notify_after" => self.notify_after = num(key, v, 0, 3600)?,
             "update_check" => self.update_check = flag(key, v)?,
             "workspaces" => self.workspaces = num(key, v, 1, 9)? as usize,
             "tiling" => self.tiling = flag(key, v)?,

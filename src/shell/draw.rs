@@ -55,7 +55,7 @@ impl Desktop {
         } else {
             self.draw_desktop(&mut s);
             cursor = self.draw_windows(&mut s, now, pos);
-            let full = self.windows.iter().any(|w| w.ws == self.ws && !w.min && w.mode == Mode::Full && Some(w.id) == self.focus) && matches!(self.overlay, Overlay::None);
+            let full = self.windows.iter().any(|w| w.ws == self.ws && !w.min && w.mode == Mode::Full && Some(w.id) == self.focus) && matches!(self.overlay, Overlay::None | Overlay::Pick(_));
             if !full {
                 self.draw_bar(&mut s);
             } else {
@@ -151,7 +151,8 @@ impl Desktop {
         };
         for i in order {
             let w = &self.windows[i];
-            let dx = ((w.ws as f32 - pos) * s.w as f32).round() as i32;
+            let dropped = w.mode == Mode::Drop;
+            let dx = if dropped { 0 } else { ((w.ws as f32 - pos) * s.w as f32).round() as i32 };
             let mut r = w.visual(now);
             if dx.abs() >= s.w || w.min && !w.gliding(now) || w.ws != ws && now - self.ws_at >= wm::GLIDE {
                 continue;
@@ -165,7 +166,7 @@ impl Desktop {
             let mode = self.shown_mode(w);
             let boxed = !matches!(mode, Mode::Full | Mode::Max);
             let age = ((now - w.born) / wm::GLIDE) as f32;
-            let under = (age < 1.0 || w.min).then(|| s.clone());
+            let under = ((age < 1.0 || w.min) && !dropped).then(|| s.clone());
             if boxed && self.cfg.shadows {
                 s.fade(Rect::new(r.right(), r.y + 1, 2, r.h), shade, 0.42);
                 s.fade(Rect::new(r.x + 2, r.bottom(), r.w - 2, 1), shade, 0.42);
@@ -289,7 +290,7 @@ impl Desktop {
 
     // ── overlays ────────────────────────────────────────────────────────────
 
-    fn boxed(&self, s: &mut Buffer, r: Rect, title: &str) {
+    pub(super) fn boxed(&self, s: &mut Buffer, r: Rect, title: &str) {
         let th = &self.th;
         s.fade(Rect::new(r.right(), r.y + 1, 2, r.h), th.shade(), 0.45);
         s.fade(Rect::new(r.x + 2, r.bottom(), r.w - 2, 1), th.shade(), 0.45);
@@ -370,13 +371,22 @@ impl Desktop {
                     s.text_right(r.right() - 3, y, d, Style::fg(th.muted));
                 }
             }
-            Overlay::Inbox(top) => {
+            Overlay::Clips(c) => {
+                let (x, y) = self.draw_clips(s, c);
+                *cursor = Some((x, y, CursorShape::Bar));
+            }
+            Overlay::Pick(p) => {
+                *cursor = None;
+                self.draw_pick(s, p);
+            }
+            Overlay::Inbox(top, place) => {
                 *cursor = None;
                 let w = 46.min(s.w);
                 let area = self.area();
                 let h = (self.notes.len() as i32 * 3 + 3).clamp(5, (area.h - 1).max(5));
                 let y = if self.cfg.bar == "bottom" { area.bottom() - h } else { area.y };
                 let r = Rect::new(s.w - w - 1, y, w, h);
+                *place = r;
                 self.boxed(s, r, "Notifications");
                 let fit = ((h - 3) / 3).max(1) as usize;
                 *top = (*top).min(self.notes.len().saturating_sub(fit));
@@ -397,11 +407,12 @@ impl Desktop {
         some
     }
 
-    fn draw_toasts(&self, s: &mut Buffer, now: f64) {
+    fn draw_toasts(&mut self, s: &mut Buffer, now: f64) {
         let th = &self.th;
+        self.toast_hits.clear();
         let w = 42.min(s.w - 2);
         let mut y = if self.cfg.bar == "bottom" { 1 } else { 2 };
-        if matches!(self.overlay, Overlay::Inbox(_)) {
+        if matches!(self.overlay, Overlay::Inbox(..) | Overlay::Pick(_)) {
             return;
         }
         for t in self.toasts.iter().rev() {
@@ -430,6 +441,8 @@ impl Desktop {
             for (i, l) in lines.iter().enumerate() {
                 s.text_max(r.x + 2, y + 2 + i as i32, w - 4, l, Style::fg(th.muted));
             }
+            // Newest first, as they are drawn.
+            self.toast_hits.push(r);
             y += h + 1;
         }
     }

@@ -53,6 +53,18 @@ pub enum Cmd {
     /// Spawn a detached (graphical or background) process.
     Exec(String),
     Launcher,
+    /// The terminal that slides down over everything.
+    Dropdown,
+    /// What was copied before.
+    Clipboard,
+    /// Make this the clipboard and paste it.
+    PasteThis(String),
+    /// Pick part of the screen to copy or save.
+    Capture,
+    /// Start or stop recording the screen.
+    Record,
+    /// Leave the desktop running and go.
+    Detach,
     Close,
     Minimize,
     Maximize,
@@ -94,6 +106,8 @@ pub enum Cmd {
     Volume(String),
     Brightness(String),
     Notify { title: String, body: String, urgent: bool },
+    /// A notification that does something when clicked.
+    Tell { title: String, body: String, then: Box<Cmd> },
     /// Focus the window with this id.
     Activate(u32),
     Paste,
@@ -145,6 +159,11 @@ impl Cmd {
                 Cmd::App(verb.into())
             }
             "launcher" => Cmd::Launcher,
+            "dropdown" => Cmd::Dropdown,
+            "clipboard" => Cmd::Clipboard,
+            "capture" => Cmd::Capture,
+            "record" => Cmd::Record,
+            "detach" => Cmd::Detach,
             "close" => Cmd::Close,
             "minimize" => Cmd::Minimize,
             "maximize" => Cmd::Maximize,

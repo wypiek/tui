@@ -9,14 +9,17 @@ mod dbus;
 mod gfx;
 mod icons;
 mod ipc;
+mod keep;
 mod keys;
 mod music;
+mod picture;
 mod render;
 mod runner;
 mod session;
 mod shell;
 mod syntax;
 mod sys;
+mod tape;
 mod theme;
 mod ui;
 mod update;
@@ -36,7 +39,10 @@ tui, a desktop environment made of text
 Usage:
   tui                   start the desktop in this terminal or console
   tui FILE...           start with files or folders open
+  tui attach            the same, but it can be left running: close the terminal or lose
+                        the connection, and tui attach brings it back as it was
   tui ctl COMMAND       control the running desktop
+  tui play FILE         play a screen recording; Q stops it
   tui update            get the newest version (--check only looks)
   tui theme             list themes, and where yours are kept
   tui theme new NAME [FROM]   start a theme of your own
@@ -61,6 +67,11 @@ Commands for ctl:
   set KEY VALUE         change a setting, as in config.toml
   workspace N|next|prev, send N
   windows               list windows; activate ID brings one forward
+  dropdown              slide a terminal down over everything, or back up
+  clipboard             what you copied before, to paste again
+  capture               copy or save part of the screen
+  record                record the screen, or stop
+  detach                leave the desktop running (started with tui attach)
   tile, overview, maximize, minimize, fullscreen, close, desktop
   volume +5|-5|mute, brightness +5|-5
   lock, screensaver, suspend, reboot, shutdown, logout
@@ -75,6 +86,10 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn enter(console: bool) -> std::io::Result<()> {
     terminal::enable_raw_mode()?;
+    // Whoever looks at a desktop left running prepares their own terminal.
+    if keep::kept() {
+        return Ok(());
+    }
     ACTIVE.store(true, Ordering::SeqCst);
     execute!(stdout(), terminal::EnterAlternateScreen, EnableBracketedPaste, EnableFocusChange, terminal::SetTitle("TUI"))?;
     if !console {
@@ -115,6 +130,20 @@ fn main() {
         Some("update") => std::process::exit(update::cli(&args[1..])),
         Some("theme") => std::process::exit(theme_cli(&args[1..])),
         Some("widget") => std::process::exit(widget_cli(&args[1..])),
+        Some("attach") if args.len() == 1 => std::process::exit(attach()),
+        Some("attach") => {
+            eprintln!("tui: attach takes nothing after it");
+            std::process::exit(2);
+        }
+        Some("--keeper") => std::process::exit(keep::keeper(&args[1..])),
+        Some("play") if args.len() == 2 => {
+            need_terminal();
+            std::process::exit(tape::play(&args[1]))
+        }
+        Some("play") => {
+            eprintln!("tui: use tui play FILE");
+            std::process::exit(2);
+        }
         Some("ctl") => std::process::exit(if args.len() > 1 {
             ipc::client(args[1..].to_vec())
         } else {
@@ -127,13 +156,11 @@ fn main() {
         }
         _ => {}
     }
-    if !std::io::stdin().is_terminal() || !stdout().is_terminal() {
-        eprintln!("tui: needs a terminal or console to run in");
-        std::process::exit(1);
-    }
-    if std::env::var_os("TUI_SOCKET").is_some() && std::env::var_os("TUI_NESTED").is_none() {
-        eprintln!("tui: already inside a TUI desktop. Set TUI_NESTED=1 to start another in here.");
-        std::process::exit(1);
+    not_inside();
+    let again = std::env::var_os("TUI_RESTORE").is_some() || std::env::var_os("TUI_KEPT").is_some();
+    // The console has no connection to lose, and its mouse needs the desktop to be on it.
+    if args.is_empty() && !again && std::env::var("TERM").as_deref() != Ok("linux") && config::Config::load().0.keep_running {
+        std::process::exit(attach());
     }
     let open: Vec<_> = args.iter().map(|a| std::path::absolute(cmd::expand(a)).unwrap_or_else(|_| a.into())).collect();
     if let Err(e) = start(open) {
@@ -142,6 +169,26 @@ fn main() {
         eprintln!("tui: {e}");
         std::process::exit(1);
     }
+}
+
+fn need_terminal() {
+    if !std::io::stdin().is_terminal() || !stdout().is_terminal() {
+        eprintln!("tui: needs a terminal or console to run in");
+        std::process::exit(1);
+    }
+}
+
+fn not_inside() {
+    need_terminal();
+    if std::env::var_os("TUI_SOCKET").is_some() && std::env::var_os("TUI_NESTED").is_none() {
+        eprintln!("tui: already inside a TUI desktop. Set TUI_NESTED=1 to start another in here.");
+        std::process::exit(1);
+    }
+}
+
+fn attach() -> i32 {
+    not_inside();
+    keep::attach()
 }
 
 /// `tui theme …`. Returns the exit code.
@@ -296,7 +343,11 @@ fn theme_add(from: &str) -> Result<String, String> {
 /// Run the newest copy of this program in this one's place.
 fn again() -> std::io::Error {
     use std::os::unix::process::CommandExt;
-    std::process::Command::new(update::program()).env("TUI_RESTORE", "1").exec()
+    let mut c = std::process::Command::new(update::program());
+    if keep::kept() {
+        c.env("TUI_KEPT", keep::seen());
+    }
+    c.env("TUI_RESTORE", "1").exec()
 }
 
 fn start(open: Vec<std::path::PathBuf>) -> std::io::Result<()> {
@@ -304,7 +355,20 @@ fn start(open: Vec<std::path::PathBuf>) -> std::io::Result<()> {
     let back = std::env::var_os("TUI_RESTORE").is_some();
     // SAFETY: nothing else runs yet that could read the environment.
     unsafe { std::env::remove_var("TUI_RESTORE") };
-    let console = std::env::var("TERM").as_deref() == Ok("linux");
+    // Set by the keeper to the colours and kind of the first terminal looking on.
+    let view = std::env::var("TUI_KEPT").ok();
+    if let Some(v) = &view {
+        keep::set_kept(v);
+        // SAFETY: as above.
+        unsafe { std::env::remove_var("TUI_KEPT") };
+    }
+    let console = view.as_ref().map_or(std::env::var("TERM").as_deref() == Ok("linux"), |v| v.ends_with(" 1"));
+    let depth = match view.as_ref().and_then(|v| v.chars().next()) {
+        Some('0') => render::Depth::True,
+        Some('1') => render::Depth::C256,
+        Some(_) => render::Depth::C16,
+        None => render::detect_depth(),
+    };
     let (tx, rx) = channel::<Msg>();
     let hook = std::panic::take_hook();
     let main = std::thread::current().id();
@@ -339,7 +403,10 @@ fn start(open: Vec<std::path::PathBuf>) -> std::io::Result<()> {
         let _ = tx.send(Msg::Notify { title: "tui ctl is unavailable".into(), body: e.to_string(), urgent: false });
     }
     dbus::serve(tx.clone());
-    let r = shell::run(render::Renderer::new(render::detect_depth(), console), (w as i32, h as i32), rx, tx, open, back);
+    if !keep::kept() && keep::running() {
+        let _ = tx.send(Msg::Notify { title: "Another desktop is still running".into(), body: "Come back to it with tui attach".into(), urgent: false });
+    }
+    let r = shell::run(render::Renderer::new(depth, console), (w as i32, h as i32), rx, tx, open, back);
     leave();
     ipc::cleanup();
     if r? {

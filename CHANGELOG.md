@@ -2,6 +2,19 @@
 
 The newest section is what `tui update` shows, so keep it short and plain.
 
+## 0.4.0
+
+- Leave it running. Start with `tui attach`, then close the terminal or lose the
+  connection, and everything carries on. `tui attach` brings it back, from any
+  computer you log in from. Turn on "Keep running" in Settings and plain `tui` does it.
+- A terminal on call: Alt+D slides one down over any workspace, and back up.
+- Clipboard history: Alt+Shift+V lists the last 50 things you copied. It is kept in
+  memory only.
+- Alt+Shift+S or Print Screen picks part of the screen, to copy as text or save as a
+  picture. It can also record the screen, and `tui play` shows a recording.
+- When a command that took a while is done and you are looking elsewhere, TUI says so.
+  Clicking a notification now takes you to the window it came from.
+
 ## 0.3.0
 
 - Music control in the bar: what is playing, with buttons for back, pause and next.

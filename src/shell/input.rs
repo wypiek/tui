@@ -58,6 +58,7 @@ impl Desktop {
                         l.input.insert(&s);
                         l.search();
                     }
+                    Overlay::Clips(c) => c.typed(&s),
                     Overlay::None => {
                         if let Some(id) = self.focus {
                             self.with_app(id, |a, cx| a.paste(&s, cx));
@@ -277,7 +278,10 @@ impl Desktop {
                 KeyCode::Esc => keep = false,
                 _ => {}
             },
-            Overlay::Inbox(top) => match k.code {
+            Overlay::Clips(_) if bound == Some(Cmd::Clipboard) => keep = false,
+            Overlay::Clips(c) => (run, keep) = c.key(&k, &mut self.clips),
+            Overlay::Pick(p) => keep = self.pick_key(p, &k) && matches!(self.overlay, Overlay::None),
+            Overlay::Inbox(top, _) => match k.code {
                 KeyCode::Up => *top = top.saturating_sub(1),
                 KeyCode::Down => *top += 1,
                 KeyCode::Char('c' | 'C') => {
@@ -431,6 +435,20 @@ impl Desktop {
             };
             self.click = Some(Click { x, y, at: now, btn: b, n: clicks });
         }
+        // A click on a notification does what it offers, and puts it away.
+        if let (MouseEventKind::Down(MouseButton::Left), Some(i)) = (m.kind, self.toast_hits.iter().position(|r| r.contains(x, y))) {
+            self.toast_hits.clear();
+            self.dirty = true;
+            if i < self.toasts.len() {
+                let t = self.toasts.remove(self.toasts.len() - 1 - i);
+                self.unread = self.unread.saturating_sub(1);
+                if let Some(c) = t.then {
+                    self.overlay = Overlay::None;
+                    self.run_cmd(c);
+                }
+            }
+            return;
+        }
         if !matches!(self.overlay, Overlay::None) {
             return self.overlay_mouse(m);
         }
@@ -460,11 +478,16 @@ impl Desktop {
             (MouseEventKind::Down(b), Some((id, part))) => {
                 self.set_focus(Some(id));
                 let r = self.win(id).map(|w| w.target).unwrap_or_default();
+                let dropped = self.drop_focused();
                 match (b, part) {
+                    // It hangs from the top, so only its lower edge moves.
+                    (MouseButton::Left, Part::Edge(_, 1)) if dropped => self.drag = Some(Drag::Resize(id, (0, 1), r, (x, y))),
+                    (MouseButton::Left, Part::Title) if dropped && clicks != 2 => {}
+                    (_, Part::Edge(..)) | (MouseButton::Right, Part::Title) if dropped => {}
                     (MouseButton::Left, Part::Title) if clicks == 2 => self.run_cmd(Cmd::Maximize),
                     (MouseButton::Left, Part::Title) => self.drag = Some(Drag::Move(id, x - r.x, y - r.y, false, None)),
-                    (MouseButton::Left, Part::Content(..)) if alt => self.drag = Some(Drag::Move(id, x - r.x, y - r.y, false, None)),
-                    (MouseButton::Right, Part::Content(..)) if alt => {
+                    (MouseButton::Left, Part::Content(..)) if alt && !dropped => self.drag = Some(Drag::Move(id, x - r.x, y - r.y, false, None)),
+                    (MouseButton::Right, Part::Content(..)) if alt && !dropped => {
                         let (cx, cy) = r.center();
                         self.drag = Some(Drag::Resize(id, (if x < cx { -1 } else { 1 }, if y < cy { -1 } else { 1 }), r, (x, y)));
                     }
@@ -507,6 +530,7 @@ impl Desktop {
                         (tile.into(), Cmd::Tile),
                         ("Next wallpaper".into(), Cmd::Wallpaper("next".into())),
                         ("Next theme".into(), Cmd::Theme("next".into())),
+                        ("Screenshot…".into(), Cmd::Capture),
                         ("Settings".into(), Cmd::App("settings".into())),
                         ("Leave…".into(), Cmd::PowerMenu),
                     ],
@@ -528,7 +552,7 @@ impl Desktop {
             Hit::Volume if left => self.run_cmd(Cmd::Volume("mute".into())),
             Hit::Cmd(Cmd::Workspace(_)) if scroll != 0 => self.run_cmd(Cmd::WorkspaceRel(-scroll)),
             Hit::Inbox if left => {
-                self.overlay = Overlay::Inbox(0);
+                self.overlay = Overlay::Inbox(0, Rect::default());
                 self.unread = 0;
                 self.toasts.clear();
                 self.dirty = true;
@@ -644,7 +668,9 @@ impl Desktop {
                 }
                 if moved {
                     let (dx, dy) = (x - at.0, y - at.1);
-                    if tiled {
+                    if let Some(w) = self.win(id).filter(|w| w.mode == Mode::Drop) {
+                        w.float.h = (r.h + dy).clamp(wm::MIN_H, area.h);
+                    } else if tiled {
                         let a = area.w >= area.h * 2;
                         let t = if a { (x - area.x) as f32 / area.w as f32 } else { (y - area.y) as f32 / area.h as f32 };
                         self.ratio[self.ws] = t.clamp(0.2, 0.8);
@@ -734,9 +760,15 @@ impl Desktop {
                     keep = false;
                 }
             }
-            Overlay::Inbox(top) => match m.kind {
+            Overlay::Clips(c) => (run, keep) = c.mouse(&m, &self.clips),
+            Overlay::Pick(p) => keep = self.pick_mouse(p, &m) && matches!(self.overlay, Overlay::None),
+            Overlay::Inbox(top, r) => match m.kind {
                 MouseEventKind::ScrollUp => *top = top.saturating_sub(1),
                 MouseEventKind::ScrollDown => *top += 1,
+                MouseEventKind::Down(MouseButton::Left) if r.contains(x, y) && y > r.y && y < r.bottom() - 2 => {
+                    run = self.notes.get(*top + ((y - r.y - 1) / 3) as usize).and_then(|n| n.then.clone());
+                    keep = false;
+                }
                 MouseEventKind::Down(_) => keep = false,
                 _ => {}
             },

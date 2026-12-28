@@ -16,6 +16,8 @@ pub enum Mode {
     Corner(bool, bool),
     Max,
     Full,
+    /// Across the top, over everything, on whichever workspace is shown.
+    Drop,
 }
 
 pub struct Window {
@@ -84,6 +86,7 @@ pub fn place(m: Mode, float: Rect, area: Rect, screen: Rect) -> Rect {
         }
         Mode::Max => area,
         Mode::Full => screen,
+        Mode::Drop => Rect::new(area.x, area.y, area.w, float.h.clamp(MIN_H.min(area.h), area.h)),
         Mode::Snap(Dir::Left) => Rect::new(area.x, area.y, hw, area.h),
         Mode::Snap(Dir::Right) => Rect::new(area.x + hw, area.y, area.w - hw, area.h),
         Mode::Snap(Dir::Up) => Rect::new(area.x, area.y, area.w, hh),

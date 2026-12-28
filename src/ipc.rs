@@ -4,7 +4,7 @@ use crate::shell::Msg;
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
@@ -13,25 +13,39 @@ static PATH: OnceLock<PathBuf> = OnceLock::new();
 
 /// This session's socket.
 pub fn socket_path() -> &'static PathBuf {
-    PATH.get_or_init(|| runtime_dir().join(format!("{}.sock", std::process::id())))
+    // The usual folder goes away with your last login, which a desktop left running outlives.
+    PATH.get_or_init(|| if crate::keep::kept() { temp_dir() } else { runtime_dir() }.join(format!("{}.sock", std::process::id())))
+}
+
+pub fn temp_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("tui-{}", unsafe { libc::getuid() }))
 }
 
 fn runtime_dir() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_dir()) {
         Some(p) => p.join("tui"),
-        None => std::env::temp_dir().join(format!("tui-{}", unsafe { libc::getuid() })),
+        None => temp_dir(),
     }
+}
+
+/// Whether a folder is yours, and closed to everyone else.
+pub fn yours(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && m.uid() == unsafe { libc::getuid() } && m.mode() & 0o077 == 0)
+}
+
+/// Make a folder that only you can use, or say why not.
+pub fn private(dir: &Path) -> std::io::Result<()> {
+    let _ = std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir);
+    // In a shared temporary folder someone else may have got here first.
+    if !yours(dir) {
+        return Err(std::io::Error::other(format!("{} is not private to you", dir.display())));
+    }
+    Ok(())
 }
 
 pub fn serve(tx: Sender<Msg>) -> std::io::Result<()> {
     let p = socket_path();
-    let dir = p.parent().unwrap();
-    let _ = std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir);
-    // The fallback lives in /tmp, where someone else could have made it first.
-    let m = std::fs::symlink_metadata(dir)?;
-    if !m.is_dir() || m.uid() != unsafe { libc::getuid() } || m.mode() & 0o077 != 0 {
-        return Err(std::io::Error::other(format!("{} is not private to you", dir.display())));
-    }
+    private(p.parent().unwrap())?;
     let _ = std::fs::remove_file(p);
     let l = UnixListener::bind(p)?;
     std::thread::spawn(move || {
@@ -62,10 +76,24 @@ fn handle(mut s: UnixStream, tx: Sender<Msg>) -> std::io::Result<()> {
 /// The desktop to talk to: the one we are in, or the newest.
 pub fn running() -> Option<PathBuf> {
     std::env::var_os("TUI_SOCKET").map(PathBuf::from).or_else(|| {
-        let mut v: Vec<PathBuf> = std::fs::read_dir(runtime_dir()).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "sock")).collect();
+        let mut dirs = vec![runtime_dir(), temp_dir()];
+        dirs.dedup();
+        // Never talk to a socket in a folder someone else controls.
+        dirs.retain(|d| yours(d));
+        let mut v: Vec<PathBuf> = dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "sock")).collect();
         v.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
         v.into_iter().rev().find(|p| UnixStream::connect(p).is_ok())
     })
+}
+
+/// Send one command and return the answer as it came.
+pub fn tell(path: &Path, msg: &str) -> std::io::Result<String> {
+    let mut s = UnixStream::connect(path)?;
+    s.write_all(msg.as_bytes())?;
+    s.shutdown(std::net::Shutdown::Write)?;
+    let mut r = String::new();
+    s.read_to_string(&mut r)?;
+    Ok(r)
 }
 
 /// Client side. Returns the process exit code.
@@ -82,15 +110,7 @@ pub fn client(mut args: Vec<String>) -> i32 {
             args[1] = std::path::absolute(&args[1]).map(|p| p.display().to_string()).unwrap_or_else(|_| args[1].clone());
         }
     }
-    let go = || -> std::io::Result<String> {
-        let mut s = UnixStream::connect(&path)?;
-        s.write_all(args.join("\0").as_bytes())?;
-        s.shutdown(std::net::Shutdown::Write)?;
-        let mut r = String::new();
-        s.read_to_string(&mut r)?;
-        Ok(r)
-    };
-    match go() {
+    match tell(&path, &args.join("\0")) {
         Ok(r) => {
             let (st, body) = r.split_once('\n').unwrap_or((&r, ""));
             if st == "ok" {

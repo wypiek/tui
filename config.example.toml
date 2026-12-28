@@ -37,6 +37,8 @@ screensaver = "warp"
 lock_after = 0
 
 restore = true              # start with the windows that were open last time
+keep_running = false        # tui leaves everything running when the terminal closes
+notify_after = 10           # say when a command that took this many seconds is done, 0 is never
 update_check = true         # ask GitHub once a day for a new version
 
 # Commands to run at the start, in the same words as key bindings.

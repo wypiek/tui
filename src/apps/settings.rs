@@ -78,6 +78,8 @@ fn rows(tab: usize) -> Vec<Row> {
         }
         _ => vec![
             r("restore", "Reopen windows", "Start with what was open last time, where it was", Kind::Flag),
+            r("keep_running", "Keep running", "Close the terminal or lose the connection, and tui comes back to it all. From the next start", Kind::Flag),
+            r("notify_after", "Say when done", "When a command took this many seconds and you are elsewhere. 0 is never", Kind::Num(0, 300, 5)),
             r("screensaver_after", "Screensaver after", "Idle minutes. 0 is never", Kind::Num(0, 120, 5)),
             r("screensaver", "Screensaver", "Scene to play while idle", strs(wallpaper::NAMES)),
             r("lock_after", "Lock after", "Idle minutes. 0 is never", Kind::Num(0, 120, 5)),
@@ -101,6 +103,8 @@ fn value(c: &Config, k: &str) -> String {
         "copy_on_select" => c.copy_on_select.to_string(),
         "splash" => c.splash.to_string(),
         "restore" => c.restore.to_string(),
+        "keep_running" => c.keep_running.to_string(),
+        "notify_after" => c.notify_after.to_string(),
         "update_check" => c.update_check.to_string(),
         "glass" => c.glass.to_string(),
         "workspaces" => c.workspaces.to_string(),
@@ -277,8 +281,9 @@ impl App for Settings {
                 }
                 Kind::Pick(_) | Kind::Num(..) => {
                     let v = match (r.key, v.as_str()) {
-                        ("screensaver_after" | "lock_after", "0") => "never".into(),
+                        ("screensaver_after" | "lock_after" | "notify_after", "0") => "never".into(),
                         ("screensaver_after" | "lock_after", m) => format!("{m} min"),
+                        ("notify_after", s) => format!("{s} s"),
                         ("glass", m) => format!("{m}%"),
                         _ => v,
                     };

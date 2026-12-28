@@ -33,7 +33,7 @@ impl Desktop {
         s.put(x + w - 1, y, '▌', Style::fg(bg));
     }
 
-    fn over(&self, r: Rect) -> bool {
+    pub(super) fn over(&self, r: Rect) -> bool {
         r.contains(self.pointer.0, self.pointer.1)
     }
 
@@ -65,7 +65,7 @@ impl Desktop {
         x += 1;
         for i in 0..self.cfg.workspaces {
             let r = Rect::new(x, y, 3, 1);
-            let used = self.windows.iter().any(|w| w.ws == i);
+            let used = self.windows.iter().any(|w| w.ws == i && w.mode != Mode::Drop);
             let name = (i + 1).to_string();
             if i == self.ws {
                 s.fill(r, th.accent2);
@@ -82,7 +82,7 @@ impl Desktop {
         x += 2;
 
         // Windows come before measurements: keep room for every badge and one title.
-        let n = self.windows.iter().filter(|w| w.ws == self.ws).count() as i32;
+        let n = self.windows.iter().filter(|w| w.ws == self.ws && w.mode != Mode::Drop).count() as i32;
         let keep = if n == 0 { x } else { (x + n * BADGE + 12).min(s.w * 2 / 3) };
         let left = self.draw_status(s, y, keep, (group, lit), &mut hits);
         self.draw_tasks(s, x, left - 1, y, (group, lit), &mut hits);
@@ -123,6 +123,10 @@ impl Desktop {
             single(s, &mut right, &[bit("○", dim)], group, Hit::Inbox, hits);
         }
 
+        if let Some((at, _)) = &self.recording {
+            let t = (self.now() - at) as u64;
+            single(s, &mut right, &[bit(format!("● {}:{:02}", t / 60, t % 60), Style::fg(th.on(th.bad)).bold())], th.bad, Hit::Cmd(Cmd::Record), hits);
+        }
         let st = self.sys.stats.lock().unwrap().clone();
         let heat = |v: f32| if v > 0.85 { th.bad } else if v > 0.6 { th.warn } else { th.good };
         // Each has a rank; when space runs out the lowest goes first.
@@ -258,7 +262,7 @@ impl Desktop {
     /// Windows of this workspace, sharing the columns from `x` up to `end`.
     fn draw_tasks(&self, s: &mut Buffer, mut x: i32, end: i32, y: i32, (group, lit): (Rgb, Rgb), hits: &mut Vec<(Rect, Hit)>) {
         let th = &self.th;
-        let ids: Vec<&Window> = self.windows.iter().filter(|w| w.ws == self.ws).collect();
+        let ids: Vec<&Window> = self.windows.iter().filter(|w| w.ws == self.ws && w.mode != Mode::Drop).collect();
         if ids.is_empty() || end - x < 6 {
             return;
         }

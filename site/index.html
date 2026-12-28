@@ -44,7 +44,7 @@
 <p>tui - a desktop environment made of text</p>
 
 <h2>Synopsis</h2>
-<p><b>tui</b> [<u>file</u> ...]<br><b>tui ctl</b> <u>command</u><br><b>tui update</b><br><b>tui theme</b> [<b>new</b> <u>name</u> | <b>add</b> <u>file</u>]<br><b>tui widget</b> [<b>on</b> | <b>off</b> | <b>new</b> | <b>add</b> | <b>test</b> <u>name</u>]</p>
+<p><b>tui</b> [<u>file</u> ...]<br><b>tui attach</b><br><b>tui ctl</b> <u>command</u><br><b>tui play</b> <u>recording</u><br><b>tui update</b><br><b>tui theme</b> [<b>new</b> <u>name</u> | <b>add</b> <u>file</u>]<br><b>tui widget</b> [<b>on</b> | <b>off</b> | <b>new</b> | <b>add</b> | <b>test</b> <u>name</u>]</p>
 
 <h2 id="install">Install</h2>
 <div class="cmd"><code id="cmd">curl -fsSL https://raw.githubusercontent.com/wypiek/tui/HEAD/site/install.sh | sh</code> <button id="copy">[copy]</button></div>
@@ -78,6 +78,9 @@
   <dt>Ctrl+Space</dt><dd>find an app, window, file, setting or theme, or work out a sum</dd>
   <dt>Alt+Enter</dt><dd>new terminal</dd>
   <dt>Alt+/</dt><dd>the full list, which is long</dd>
+  <dt>Alt+D</dt><dd>slide a terminal down over everything, or back up</dd>
+  <dt>Alt+Shift+V</dt><dd>what you copied before, to paste again</dd>
+  <dt>Alt+Shift+S</dt><dd>copy part of the screen, save it as a picture, or record</dd>
   <dt>Alt+Q</dt><dd>close the window</dd>
   <dt>Alt+T</dt><dd>tile this workspace, or stop tiling it</dd>
   <dt>Alt+O</dt><dd>see every window at once</dd>
@@ -89,7 +92,7 @@
   <dt>a terminal</dt><dd>foot, kitty, ghostty, alacritty and most others. Start it and press F11.</dd>
   <dt>the console</dt><dd>The bare text screen, with no graphics running. Down to 16 colours and simpler characters.</dd>
   <dt>the login screen</dt><dd>As a Wayland session, full screen, inside <b>cage</b>(1). Needs <b>--system</b>.</dd>
-  <dt>ssh</dt><dd>Only the parts of the screen that changed are sent.</dd>
+  <dt>ssh</dt><dd>Only the parts of the screen that changed are sent. Start it with <b>tui attach</b> and a lost connection loses nothing: the same command brings it all back.</dd>
 </dl>
 
 <h2>Files</h2>
@@ -128,7 +131,7 @@ tui theme new sunset nord</pre>
 <h2>See also</h2>
 <p><a href="https://github.com/wypiek/tui">github.com/wypiek/tui</a>, <b>cage</b>(1), <b>foot</b>(1), <b>tmux</b>(1)</p>
 
-<p class="edge"><span>TUI 0.3.0</span><span class="mid">December 2026</span><span>TUI(1)</span></p>
+<p class="edge"><span>TUI 0.4.0</span><span class="mid">December 2026</span><span>TUI(1)</span></p>
 </article>
 </main>
 

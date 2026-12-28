@@ -2,6 +2,7 @@
 
 mod bar;
 mod draw;
+mod extras;
 mod input;
 pub mod launcher;
 pub mod wm;
@@ -38,6 +39,8 @@ pub enum Msg {
     LockCheck(Option<&'static str>),
     Installed(Installed),
     Files(Vec<PathBuf>),
+    /// The end of a job that ran elsewhere.
+    Do(Cmd),
     Osd(String, u32),
     ConMouse { dx: i32, dy: i32, buttons: u8, wheel: i32 },
     Quit,
@@ -51,6 +54,8 @@ struct Toast {
     title: String,
     body: String,
     urgent: bool,
+    /// What a click does.
+    then: Option<Cmd>,
     at: f64,
     until: f64,
 }
@@ -59,6 +64,7 @@ struct Note {
     title: String,
     body: String,
     urgent: bool,
+    then: Option<Cmd>,
     when: String,
 }
 
@@ -97,7 +103,10 @@ enum Overlay {
     Menu(Menu),
     Confirm(Confirm),
     Power(usize, Rect),
-    Inbox(usize),
+    /// First one shown, and where the list was drawn.
+    Inbox(usize, Rect),
+    Clips(extras::Clips),
+    Pick(extras::Pick),
     Overview,
 }
 
@@ -163,11 +172,18 @@ pub struct Desktop {
     osd: Option<(String, u32, f64)>,
     hits: Vec<(Rect, Hit)>,
     icon_hits: Vec<(Rect, usize)>,
+    toast_hits: Vec<Rect>,
     drag: Option<Drag>,
     click: Option<Click>,
     pointer: (i32, i32),
     con_mouse: Option<(f32, f32, u8)>,
     clipboard: String,
+    /// What was copied, newest first. Never written to disk.
+    clips: VecDeque<extras::Clip>,
+    /// When a recording started, and where it goes.
+    recording: Option<(f64, PathBuf)>,
+    /// Left running with nobody looking, and how much happened since.
+    unseen: Option<usize>,
     passthrough: bool,
     window_mode: bool,
     installed: Installed,
@@ -250,11 +266,15 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
         osd: None,
         hits: vec![],
         icon_hits: vec![],
+        toast_hits: vec![],
         drag: None,
         click: None,
         pointer: (-1, -1),
         con_mouse: None,
         clipboard: String::new(),
+        clips: VecDeque::new(),
+        recording: None,
+        unseen: None,
         passthrough: false,
         window_mode: false,
         installed: Installed::default(),
@@ -278,7 +298,7 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
         cfg,
     };
     d.rend.set_theme(&d.th);
-    if d.rend.console && crate::conmouse::start(tx.clone()) {
+    if d.rend.console && !crate::keep::kept() && crate::conmouse::start(tx.clone()) {
         d.con_mouse = Some((size.0 as f32 / 2.0, size.1 as f32 / 2.0, 0));
     }
     std::thread::spawn({
@@ -320,7 +340,7 @@ impl Desktop {
         if self.claim.is_none() || !(self.cfg.restore || self.restart) {
             return;
         }
-        let windows = self.windows.iter().filter_map(|w| {
+        let windows = self.windows.iter().filter(|w| w.mode != Mode::Drop).filter_map(|w| {
             let mut s = w.app.saved()?;
             (s.workspace, s.minimized, s.order) = (w.ws, w.min && !self.hidden.contains(&w.id), w.seen);
             s.place = [w.float.x, w.float.y, w.float.w, w.float.h];
@@ -492,6 +512,9 @@ impl Desktop {
 
     fn deadline(&self) -> f64 {
         let now = self.now();
+        if self.unseen.is_some() {
+            return now + 1.0;
+        }
         if self.dirty {
             return self.drawn + FRAME;
         }
@@ -519,6 +542,9 @@ impl Desktop {
     }
 
     fn needs_frame(&mut self, now: f64) -> bool {
+        if self.unseen.is_some() {
+            return false;
+        }
         let m = apps::calendar::clock(self.cfg.clock_24h);
         if m != self.minute {
             self.minute = m;
@@ -589,6 +615,7 @@ impl Desktop {
             }
             Msg::LockCheck(Some(why)) => self.notify("Not locked", why, true),
             Msg::Installed(i) => self.installed = i,
+            Msg::Do(c) => self.run_cmd(c),
             Msg::Files(f) => {
                 self.files = Arc::new(f);
                 if let Overlay::Launcher(l) = &mut self.overlay {
@@ -612,7 +639,7 @@ impl Desktop {
         let t = self.now();
         let mut cmds = vec![];
         let mut close = false;
-        let focused = self.focus == Some(id) && self.lock.is_none();
+        let focused = self.focus == Some(id) && self.lock.is_none() && self.unseen.is_none() && !self.saver;
         let w = self.windows.iter_mut().find(|w| w.id == id)?;
         let mut cx = Cx { theme: &self.th, config: &self.cfg, sys: &self.sys, clipboard: &self.clipboard, focused, t, cmds: &mut cmds, close: &mut close };
         let r = f(w.app.as_mut(), &mut cx);
@@ -620,7 +647,11 @@ impl Desktop {
             self.close(id);
         }
         for c in cmds {
-            self.run_cmd(c);
+            match c {
+                // Clicking what an app says leads to the app.
+                Cmd::Notify { title, body, urgent } => self.tell(&title, &body, urgent, Some(Cmd::Activate(id))),
+                c => self.run_cmd(c),
+            }
         }
         Some(r)
     }
@@ -713,6 +744,10 @@ impl Desktop {
             }
             self.focus = id;
         }
+        // The drop-down goes away when something else is wanted.
+        if id.is_some() && self.drop_shown().is_some_and(|d| Some(d) != id) {
+            self.hide_drop();
+        }
         self.dirty = true;
     }
 
@@ -759,7 +794,7 @@ impl Desktop {
         let mut to: Vec<(u32, Rect)> = vec![];
         for ws in 0..9 {
             let tiled = self.tiled[ws];
-            let ids: Vec<u32> = self.windows.iter().filter(|w| w.ws == ws && !w.min && tiled && !matches!(w.mode, Mode::Full)).map(|w| w.id).collect();
+            let ids: Vec<u32> = self.windows.iter().filter(|w| w.ws == ws && !w.min && tiled && !matches!(w.mode, Mode::Full | Mode::Drop)).map(|w| w.id).collect();
             for (id, r) in ids.iter().zip(wm::tile(ids.len(), area, self.cfg.gap, self.ratio[ws])) {
                 to.push((*id, r));
             }
@@ -777,7 +812,8 @@ impl Desktop {
         for w in &mut self.windows {
             let placed = to.iter().find(|x| x.0 == w.id).map(|x| x.1);
             let real = if w.min { None } else { Some(placed.unwrap_or_else(|| wm::place(w.mode, w.float, area, screen))) };
-            let t = real.unwrap_or_else(|| Rect::new(tasks.iter().find(|x| x.0 == w.id).map(|x| x.1).unwrap_or(area.w / 2), bar_y, 12, 1));
+            let up = |r: Rect| Rect { y: area.y - r.h, ..r };
+            let t = real.unwrap_or_else(|| if w.mode == Mode::Drop { up(wm::place(w.mode, w.float, area, screen)) } else { Rect::new(tasks.iter().find(|x| x.0 == w.id).map(|x| x.1).unwrap_or(area.w / 2), bar_y, 12, 1) });
             if t != w.target {
                 w.from = w.visual(now);
                 w.at = if animate && w.target.w > 0 { now } else { now - 9.0 };
@@ -801,7 +837,7 @@ impl Desktop {
 
     /// The mode used for drawing: tiled windows look like floating ones.
     fn shown_mode(&self, w: &Window) -> Mode {
-        if w.mode != Mode::Full && (self.tiled[w.ws] || matches!(self.overlay, Overlay::Overview)) { Mode::Float } else { w.mode }
+        if !matches!(w.mode, Mode::Full | Mode::Drop) && (self.tiled[w.ws] || matches!(self.overlay, Overlay::Overview)) { Mode::Float } else { w.mode }
     }
 
     fn go_workspace(&mut self, ws: usize) {
@@ -816,6 +852,10 @@ impl Desktop {
             self.overlay = Overlay::None;
         }
         self.hidden.clear();
+        // The drop-down comes along.
+        if let Some(w) = self.drop_shown().and_then(|i| self.win(i)) {
+            w.ws = ws;
+        }
         self.refocus();
         self.layout(true);
     }
@@ -828,6 +868,10 @@ impl Desktop {
     // ── commands ────────────────────────────────────────────────────────────
 
     fn notify(&mut self, title: &str, body: &str, urgent: bool) {
+        self.tell(title, body, urgent, None);
+    }
+
+    fn tell(&mut self, title: &str, body: &str, urgent: bool, then: Option<Cmd>) {
         let clean = |s: &str| s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string();
         let (title, body) = (clean(title), clean(body));
         let now = self.now();
@@ -837,13 +881,16 @@ impl Desktop {
             t.until = until;
             return;
         }
-        self.toasts.push(Toast { title: title.clone(), body: body.clone(), urgent, at: now, until });
+        self.toasts.push(Toast { title: title.clone(), body: body.clone(), urgent, then: then.clone(), at: now, until });
         if self.toasts.len() > 4 {
             self.toasts.remove(0);
         }
-        self.notes.push_front(Note { title, body, urgent, when: chrono::Local::now().format("%H:%M").to_string() });
+        self.notes.push_front(Note { title, body, urgent, then, when: chrono::Local::now().format("%H:%M").to_string() });
         self.notes.truncate(50);
         self.unread += 1;
+        if let Some(n) = &mut self.unseen {
+            *n += 1;
+        }
         self.dirty = true;
     }
 
@@ -1000,6 +1047,25 @@ impl Desktop {
                     }
                 }
             }
+            Cmd::Dropdown => self.dropdown(),
+            Cmd::Clipboard => {
+                self.leave_overview();
+                self.overlay = if matches!(self.overlay, Overlay::Clips(_)) { Overlay::None } else { Overlay::Clips(Default::default()) };
+            }
+            Cmd::PasteThis(s) => {
+                self.run_cmd(Cmd::Copy(s));
+                match f {
+                    Some(_) => self.run_cmd(Cmd::Paste),
+                    None => self.notify("Copied", "There is no window to paste it in", false),
+                }
+            }
+            Cmd::Capture => self.start_pick(),
+            Cmd::Record => self.record(),
+            Cmd::Detach => {
+                if let Err(e) = crate::keep::detach() {
+                    self.notify("This desktop cannot be left running", &e, false);
+                }
+            }
             Cmd::Close => {
                 if let Some(id) = f {
                     match self.win(id).and_then(|w| w.app.unsaved()) {
@@ -1015,6 +1081,14 @@ impl Desktop {
                     self.refocus();
                     self.layout(true);
                 }
+            }
+            Cmd::Maximize | Cmd::Fullscreen if self.drop_focused() => {
+                // All of the screen, or the part it had.
+                let h = self.area().h;
+                if let Some(w) = f.and_then(|i| self.win(i)) {
+                    w.float.h = if w.float.h >= h { h * 45 / 100 } else { h };
+                }
+                self.layout(true);
             }
             Cmd::Maximize | Cmd::Fullscreen => {
                 let to = if c == Cmd::Maximize { Mode::Max } else { Mode::Full };
@@ -1035,6 +1109,9 @@ impl Desktop {
                 self.layout(true);
             }
             Cmd::Overview => {
+                if self.hide_drop() {
+                    self.refocus();
+                }
                 if matches!(self.overlay, Overlay::Overview) {
                     self.leave_overview();
                 } else if self.windows.iter().any(|w| w.ws == self.ws && !w.min) {
@@ -1043,6 +1120,7 @@ impl Desktop {
                 }
             }
             Cmd::ShowDesktop => {
+                self.hide_drop();
                 if self.hidden.is_empty() {
                     let ws = self.ws;
                     for w in self.windows.iter_mut().filter(|w| w.ws == ws && !w.min) {
@@ -1060,7 +1138,7 @@ impl Desktop {
                 self.layout(true);
             }
             Cmd::Next | Cmd::Prev => {
-                let mut v: Vec<(u32, bool)> = self.windows.iter().filter(|w| w.ws == self.ws).map(|w| (w.id, w.min)).collect();
+                let mut v: Vec<(u32, bool)> = self.windows.iter().filter(|w| w.ws == self.ws && w.mode != Mode::Drop).map(|w| (w.id, w.min)).collect();
                 if v.iter().any(|x| !x.1) {
                     v.retain(|x| !x.1);
                 }
@@ -1089,7 +1167,7 @@ impl Desktop {
             Cmd::Move(d) => self.move_window(d),
             Cmd::Resize(d) => self.resize_window(d),
             Cmd::WindowMode => {
-                if f.is_some() {
+                if f.is_some() && !self.drop_focused() {
                     self.window_mode ^= true;
                 }
             }
@@ -1105,7 +1183,7 @@ impl Desktop {
                 }
             }
             Cmd::Send(n) => {
-                if n < self.cfg.workspaces && n != self.ws
+                if n < self.cfg.workspaces && n != self.ws && !self.drop_focused()
                     && let Some(w) = f.and_then(|i| self.win(i)) {
                         w.ws = n;
                         self.go_workspace(n);
@@ -1244,6 +1322,7 @@ impl Desktop {
                 });
             }
             Cmd::Notify { title, body, urgent } => self.notify(&title, &body, urgent),
+            Cmd::Tell { title, body, then } => self.tell(&title, &body, false, Some(*then)),
             Cmd::Activate(id) => {
                 self.overlay = Overlay::None;
                 self.activate(id)
@@ -1262,6 +1341,7 @@ impl Desktop {
                 if s.len() < 100_000 && !self.rend.console {
                     self.rend.raw(&format!("\x1b]52;c;{}\x07", base64(s.as_bytes())));
                 }
+                self.remember_copy(&s);
                 self.clipboard = s;
             }
             Cmd::Passthrough => self.passthrough ^= true,
@@ -1314,7 +1394,7 @@ impl Desktop {
     }
 
     fn move_window(&mut self, d: Dir) {
-        let Some(id) = self.focus else { return };
+        let Some(id) = self.focus.filter(|_| !self.drop_focused()) else { return };
         if self.tiled[self.ws] {
             let v: Vec<(u32, Rect)> = self.windows.iter().filter(|w| w.ws == self.ws && !w.min && w.id != id).map(|w| (w.id, w.target)).collect();
             let Some(from) = self.win(id).map(|w| w.target) else { return };
@@ -1332,7 +1412,12 @@ impl Desktop {
 
     fn resize_window(&mut self, d: Dir) {
         let (dx, dy) = d.delta();
-        if self.tiled[self.ws] {
+        if self.drop_focused() {
+            let h = self.area().h;
+            if let Some(w) = self.focus.and_then(|i| self.win(i)) {
+                w.float.h = (w.float.h + dy * 2).clamp(wm::MIN_H, h);
+            }
+        } else if self.tiled[self.ws] {
             self.ratio[self.ws] = (self.ratio[self.ws] + (dx + dy) as f32 * 0.04).clamp(0.2, 0.8);
         } else if let Some(w) = self.focus.and_then(|i| self.win(i)) {
             // Start from what is on screen, so the first press is never a jump.
@@ -1377,6 +1462,28 @@ impl Desktop {
     }
 
     fn ipc(&mut self, a: Vec<String>) -> Result<String, String> {
+        // From the keeper, about who is looking.
+        match (crate::keep::kept(), a.iter().map(String::as_str).collect::<Vec<_>>()[..].as_ref()) {
+            (true, ["attached", colours, console]) => {
+                self.rend.host(colours, *console == "true", &self.th);
+                crate::keep::seen_by(colours, *console == "true");
+                self.last_input = self.now();
+                self.saver = false;
+                self.wall_at = -1.0;
+                self.dirty = true;
+                // Say again what was said to an empty room.
+                if let Some(n) = self.unseen.take() {
+                    let now = self.now();
+                    self.toasts = self.notes.iter().take(n.min(3)).rev().map(|n| Toast { title: n.title.clone(), body: n.body.clone(), urgent: n.urgent, then: n.then.clone(), at: now, until: now + TOAST_LIFE * 2.0 }).collect();
+                }
+                return Ok(String::new());
+            }
+            (true, ["unattached"]) => {
+                self.unseen.get_or_insert(0);
+                return Ok(String::new());
+            }
+            _ => {}
+        }
         if self.lock.is_some() {
             return Err("the screen is locked".into());
         }

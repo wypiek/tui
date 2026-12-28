@@ -12,7 +12,7 @@ in characters over moving ASCII scenery.
 
 It runs in the terminal you already have, over SSH, on the bare Linux console
 with no graphics at all, or as a session on the login screen. It is a single
-6 MB program. At rest, with the scenery moving, it uses about 1% of one CPU
+7 MB program. At rest, with the scenery moving, it uses about 1% of one CPU
 core and less than 10 MB of memory.
 
 ## Install
@@ -86,6 +86,8 @@ time your windows are back in place, with terminals in the folders they were in.
 Programs that were running in them are not started again. Turn it off with
 `restore = false`.
 
+To keep the programs running too, see [Leave it running](#leave-it-running).
+
 The mouse works everywhere. Drag a title to move a window and an edge to resize
 it, drop it on a screen edge to snap it, and right-click for menus.
 
@@ -107,12 +109,51 @@ it, drop it on a screen edge to snap it, and right-click for menus.
 | `Alt+G` | show the desktop |
 | `Alt+1` … `Alt+9` | go to a workspace; add `Shift` to send the window there |
 | `Alt+V` | paste |
+| `Alt+Shift+V` | what you copied before, to paste again |
+| `Alt+D`, `F12` | slide a terminal down over everything, or back up |
+| `Alt+Shift+S`, `Print` | copy, save or record the screen |
+| `Alt+Shift+D` | leave the desktop running and go |
 | `Alt+,` | settings |
 | `Alt+X` | lock, log out, suspend, restart, shut down |
 | `Ctrl+Alt+L` | lock |
 | `Alt+\` | send every key to the program, for when it needs these itself |
 
 </details>
+
+## Leave it running
+
+```sh
+tui attach
+```
+
+This starts TUI so that it can outlive the terminal it is in. Close the window,
+shut the laptop, or lose the SSH connection: your programs carry on. Run
+`tui attach` again, from anywhere you can log in to that computer, and you are
+back where you were. `Alt+Shift+D` leaves on purpose, and logging out ends it.
+
+Two terminals can look at the same desktop at once. It takes the size of the
+smaller one.
+
+To have plain `tui` do this every time, turn on "Keep running" in Settings, on the
+Session page.
+
+## Copy, capture, record
+
+`Alt+Shift+S` holds the screen still. Drag over the part you want, or press `Tab`
+to go through the windows, then:
+
+| Key | |
+|---|---|
+| `C` | copy the text in it |
+| `S` | save it as a PNG, in your pictures folder |
+| `R` | record the screen; click the red clock in the bar to stop |
+
+A recording is a small text file. `tui play FILE` shows it, and so does
+[asciinema](https://asciinema.org). What you copy while recording is not in it, but
+everything that was on the screen is.
+
+`Alt+Shift+V` lists the last 50 things you copied. Type to search, and press `Enter`
+to paste one. The list is never written to disk and is gone when you log out.
 
 ## Apps
 
@@ -243,6 +284,10 @@ make; tui ctl notify "make: $?"
 
 `tui --help` lists them all.
 
+You may not need that last one: when a command that ran for 10 seconds or more is
+done and you are looking at something else, TUI tells you. Click the message to go
+there. `notify_after` changes how long, and 0 turns it off.
+
 ## Good to know
 
 - **A shortcut does nothing.** The terminal around TUI has probably taken it.
@@ -256,6 +301,10 @@ make; tui ctl notify "make: $?"
 - **The lock screen** asks for your login password, but it guards the terminal
   TUI runs in, not the machine. On a console, someone can still switch to
   another one. In a window, they can use the rest of your desktop.
+- **A desktop left running is gone.** It does not survive a restart of the
+  computer. If yours has `KillUserProcesses=yes` in `logind.conf`, which is rare,
+  logging out ends it too. There, run `loginctl enable-linger` once and start with
+  `systemd-run --user --scope tui attach`.
 - **Accents and emoji built from several characters** lose their extra parts in
   terminal windows.
 
@@ -274,6 +323,8 @@ cargo clippy --all-targets -- -D warnings
 | `src/wallpaper.rs`, `src/theme.rs` | the scenes and the colours |
 | `src/session.rs`, `src/update.rs` | remembering windows, and getting new versions |
 | `src/widget.rs`, `src/runner.rs`, `src/widgets` | the bar's widgets, and running them |
+| `src/keep.rs` | leaving the desktop running, and coming back to it |
+| `src/picture.rs`, `src/tape.rs` | pictures and recordings of the screen |
 | `src/music.rs` | the music widget, and talking to players |
 | `src/render.rs` | turns each frame into the fewest bytes that change the screen |
 | `site` | the web page, with the desktop itself running in it |
@@ -294,5 +345,6 @@ Copyright (C) 2026 wypiek. TUI is free software under the
 it. If you pass on a changed version, its source has to come with it under the
 same licence. It comes with no warranty.
 
-The fonts and libraries in `site` have licences of their own, kept next to them.
+The fonts and libraries in `site` and `src/fonts` have licences of their own, kept
+next to them.
 The music in the trailer belongs to pathetic240px and is not covered by the GPL.

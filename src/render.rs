@@ -2,6 +2,7 @@
 //! for the colours and glyphs the host supports.
 
 use crate::gfx::{Buffer, Cell, Rgb, attr, char_width};
+use crate::tape::Tape;
 use crate::theme::Theme;
 use std::io::{self, Write};
 
@@ -27,6 +28,9 @@ pub struct Renderer {
     pub console: bool,
     palette: [Rgb; 16],
     out: Vec<u8>,
+    /// Goes out with the next frame, but is no part of the picture.
+    side: Vec<u8>,
+    tape: Option<Tape>,
     cursor: Option<(i32, i32, CursorShape)>,
     /// Bytes written by the last flush.
     pub last_bytes: usize,
@@ -105,6 +109,8 @@ impl Renderer {
             console,
             palette: [Rgb::default(); 16],
             out: Vec::with_capacity(1 << 16),
+            side: vec![],
+            tape: None,
             cursor: None,
             last_bytes: 0,
         }
@@ -112,6 +118,29 @@ impl Renderer {
 
     pub fn invalidate(&mut self) {
         self.full = true;
+    }
+
+    /// Someone else is looking now, with a terminal of their own.
+    pub fn host(&mut self, colours: &str, console: bool, th: &Theme) {
+        self.depth = match colours {
+            "true" => Depth::True,
+            "256" => Depth::C256,
+            _ => Depth::C16,
+        };
+        self.console = console;
+        self.set_theme(th);
+    }
+
+    /// Start recording to a file, from a whole picture.
+    pub fn record(&mut self, p: &std::path::Path) -> io::Result<()> {
+        self.tape = Some(Tape::new(p, self.prev.w, self.prev.h)?);
+        self.full = true;
+        Ok(())
+    }
+
+    /// Stop recording. An error means the end is missing, as on a full disk.
+    pub fn stop(&mut self) -> io::Result<()> {
+        self.tape.take().map_or(Ok(()), Tape::finish)
     }
 
     /// Adopt a theme. On 16-colour hosts its palette becomes the match target, and
@@ -243,7 +272,7 @@ impl Renderer {
             }
         }
         let changed = self.out.len() != head;
-        if !changed && cursor == self.cursor && start == 0 {
+        if !changed && cursor == self.cursor && start == 0 && self.side.is_empty() {
             self.out.clear();
             self.last_bytes = 0;
             return Ok(());
@@ -266,14 +295,19 @@ impl Renderer {
         next.cells.clone_from(&self.prev.cells);
         self.last_bytes = self.out.len();
         let mut so = io::stdout().lock();
-        let r = so.write_all(&self.out).and_then(|_| so.flush());
+        let r = so.write_all(&self.side).and_then(|_| so.write_all(&self.out)).and_then(|_| so.flush());
+        if let Some(t) = &mut self.tape {
+            // A write that fails shows up when the recording is finished.
+            let _ = t.add(&self.out, next.w, next.h);
+        }
+        self.side.clear();
         self.out.clear();
         r
     }
 
     /// Queue raw bytes (clipboard, title) to go out with the next frame.
     pub fn raw(&mut self, s: &str) {
-        self.out.extend_from_slice(s.as_bytes());
+        self.side.extend_from_slice(s.as_bytes());
     }
 }
 

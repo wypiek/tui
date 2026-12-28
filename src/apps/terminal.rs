@@ -90,6 +90,73 @@ pub struct Terminal {
     history: usize,
     /// Last motion cell reported to the program, to avoid repeats.
     last_motion: (i32, i32),
+    job: Job,
+    checked: f64,
+    born: std::time::Instant,
+}
+
+/// What the shell is busy with, to say when it is done.
+#[derive(Default)]
+struct Job {
+    /// The process group in front, its name, and when it was first seen.
+    now: Option<(i32, String, f64)>,
+    /// When the first of a row of commands began, and the longest of them so far.
+    since: f64,
+    longest: (f64, String),
+    /// When the prompt was seen again.
+    idle: Option<f64>,
+}
+
+impl Job {
+    /// Take note of who is in front at `t`. Returns the name and length of work that is
+    /// over, once the shell has been waiting for a moment: commands can follow each other.
+    fn see(&mut self, front: Option<i32>, t: f64, name: impl Fn(i32) -> Option<String>) -> Option<(String, f64)> {
+        if let Some((p, n, at)) = &mut self.now {
+            if front == Some(*p) {
+                // Shells start as themselves and then become the command.
+                if t - *at < 3.0 && let Some(x) = name(*p) {
+                    *n = x;
+                }
+                return None;
+            }
+            if t - *at >= self.longest.0 {
+                self.longest = (t - *at, std::mem::take(n));
+            }
+            self.now = None;
+            self.idle = Some(t);
+        }
+        if let Some(p) = front {
+            if self.idle.take().is_none() {
+                (self.since, self.longest) = (t, Default::default());
+            }
+            self.now = Some((p, name(p).unwrap_or_default(), t));
+            return None;
+        }
+        let at = self.idle.filter(|at| t > *at)?;
+        self.idle = None;
+        Some((std::mem::take(&mut self.longest.1), at - self.since))
+    }
+}
+
+/// What to call a command: its words, without folders and without the interpreter.
+fn call(argv: &[String]) -> String {
+    let base = |s: &str| s.rsplit('/').next().unwrap_or(s).trim_start_matches('-').to_string();
+    let first = argv.first().map(|a| base(a)).unwrap_or_default();
+    let runs = ["sh", "bash", "dash", "zsh", "node", "ruby", "perl"].contains(&&*first) || first.starts_with("python");
+    let skip = (runs && argv.get(1).is_some_and(|a| !a.starts_with('-'))) as usize;
+    let mut v: Vec<String> = argv.iter().skip(skip).cloned().collect();
+    if let Some(f) = v.first_mut() {
+        *f = base(f);
+    }
+    ellipsize(&v.join(" "), 32)
+}
+
+fn lasted(s: f64) -> String {
+    match s.round() as u64 {
+        s @ 0..60 => format!("{s} seconds"),
+        s @ 60..3600 => format!("{} min {} s", s / 60, s % 60),
+        s => format!("{} h {} min", s / 3600, s / 60 % 60),
+    }
 }
 
 pub struct Spawn {
@@ -142,6 +209,9 @@ impl Terminal {
             offset: 0,
             history: 0,
             last_motion: (-1, -1),
+            job: Job::default(),
+            checked: 0.0,
+            born: std::time::Instant::now(),
         })
     }
 
@@ -166,14 +236,35 @@ impl Terminal {
     }
 
     /// The process group in the foreground, if it is not the shell itself.
-    fn foreground(&self) -> Option<String> {
+    fn front(&self) -> Option<i32> {
         let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.pid)).ok()?;
         let f: Vec<&str> = stat.get(stat.rfind(')')? + 1..)?.split_whitespace().collect();
         let fg: i32 = f.get(5)?.parse().ok()?;
         if fg <= 0 || fg as u32 == self.pid {
             return None;
         }
-        Some(std::fs::read_to_string(format!("/proc/{fg}/comm")).ok()?.trim().to_string())
+        Some(fg)
+    }
+
+    fn foreground(&self) -> Option<String> {
+        Some(std::fs::read_to_string(format!("/proc/{}/comm", self.front()?)).ok()?.trim().to_string())
+    }
+
+    /// Say so when a long command ends while you are looking at something else.
+    fn watch(&mut self, cx: &mut Cx) {
+        if self.hold || self.exited || cx.t - self.checked < 0.4 {
+            return;
+        }
+        self.checked = cx.t;
+        let name = |p: i32| {
+            let b = std::fs::read(format!("/proc/{p}/cmdline")).ok()?;
+            let v: Vec<String> = b.split(|c| *c == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+            Some(call(&v)).filter(|s| !s.is_empty())
+        };
+        if let Some((what, took)) = self.job.see(self.front(), cx.t, name)
+            && !cx.focused && cx.config.notify_after > 0 && took >= cx.config.notify_after as f64 {
+                cx.toast(&format!("{what} is done"), &format!("It took {}. Click to go there", lasted(took)));
+            }
     }
 }
 
@@ -466,6 +557,11 @@ impl App for Terminal {
                 Event::ChildExit(st) => {
                     self.exited = true;
                     if self.hold {
+                        let took = self.born.elapsed().as_secs_f64();
+                        if !cx.focused && cx.config.notify_after > 0 && took >= cx.config.notify_after as f64 {
+                            let how = match st.code() { Some(0) => "is done", Some(_) => "failed", None => "was stopped" };
+                            cx.toast(&format!("{} {how}", ellipsize(&self.command, 32)), &format!("It took {}. Click to go there", lasted(took)));
+                        }
                         self.exit_note = Some(match st.code() {
                             Some(0) => "Finished. Press Enter to close.".into(),
                             Some(127) => "Command not found. Press Enter to close.".into(),
@@ -480,6 +576,7 @@ impl App for Terminal {
                 _ => {}
             }
         }
+        self.watch(cx);
         dirty
     }
 
@@ -523,6 +620,32 @@ impl App for Terminal {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn a_row_of_commands_counts_as_one() {
+        let mut j = Job::default();
+        let name = |p: i32| Some(format!("job{p}"));
+        assert_eq!(j.see(None, 0.0, name), None);
+        for (front, t) in [(Some(7), 1.0), (Some(7), 5.0), (Some(8), 6.0), (Some(8), 21.0), (None, 22.0), (Some(9), 22.5), (Some(9), 23.0), (None, 24.0)] {
+            assert_eq!(j.see(front, t, name), None, "{t}");
+        }
+        assert_eq!(j.see(None, 24.5, name), Some(("job8".into(), 23.0)));
+        assert_eq!(j.see(None, 25.0, name), None);
+        // The next one starts from nothing.
+        j.see(Some(10), 30.0, name);
+        j.see(None, 31.0, name);
+        assert_eq!(j.see(None, 32.0, name), Some(("job10".into(), 1.0)));
+    }
+
+    #[test]
+    fn commands_are_called_what_you_typed() {
+        let c = |s: &str| call(&s.split(' ').map(String::from).collect::<Vec<_>>());
+        assert_eq!(c("/usr/bin/cargo build --release"), "cargo build --release");
+        assert_eq!(c("node /usr/bin/npm run build"), "npm run build");
+        assert_eq!(c("python3 -m http.server"), "python3 -m http.server");
+        assert_eq!(c("/bin/bash ./x.sh"), "x.sh");
+        assert_eq!(lasted(134.2), "2 min 14 s");
+    }
 
     #[test]
     fn output_after_a_redraw_still_wakes_the_desktop() {
