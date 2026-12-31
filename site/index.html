@@ -59,7 +59,7 @@
 
 <h2>Description</h2>
 <p><b>tui</b> draws a whole desktop with characters: overlapping windows, a taskbar, workspaces, a launcher, notifications, a lock screen, and a moving picture behind it all. The mouse works.</p>
-<p>It comes with a terminal, a file manager, an editor, an image viewer, a system monitor, a calendar, a calculator and snake. Anything else you run in a terminal runs in one of its windows.</p>
+<p>It comes with a terminal, a file manager, an editor, an image viewer, a system monitor, a calendar, a calculator, snake and orbit. Anything else you run in a terminal runs in one of its windows.</p>
 <p>What you see at the top of this page is the program itself, compiled for the browser. Its files are gone when you close the tab, and its terminal only knows a few commands, because there is no Linux in here.</p>
 
 <h2 id="trailer">Trailer</h2>
@@ -91,9 +91,12 @@
 <dl>
   <dt>a terminal</dt><dd>foot, kitty, ghostty, alacritty and most others. Start it and press F11.</dd>
   <dt>the console</dt><dd>The bare text screen, with no graphics running. Down to 16 colours and simpler characters.</dd>
-  <dt>the login screen</dt><dd>As a Wayland session, full screen, inside <b>cage</b>(1). Needs <b>--system</b>.</dd>
+  <dt>the login screen</dt><dd>As a Wayland session, full screen, inside <b>cage</b>(1). Needs <b>--system</b>, and cage 0.3.1 or newer to play Steam games.</dd>
   <dt>ssh</dt><dd>Only the parts of the screen that changed are sent. Start it with <b>tui attach</b> and a lost connection loses nothing: the same command brings it all back.</dd>
 </dl>
+
+<h2 id="games">Games</h2>
+<p>Press Ctrl+Space and type “games”. The list has what Steam has installed, the games in the system's menu, and ones made of text such as NetHack. The text ones play in a window here. The others draw their own picture, so they need a graphical session around TUI, or <b>gamescope</b>(1) on the console.</p>
 
 <h2>Files</h2>
 <dl>
@@ -119,6 +122,8 @@ click = "run mutt"</pre>
 <pre>make; tui ctl notify "make: $?"
 tui ctl wallpaper aquarium
 tui ctl run htop
+tui ctl timer 25m break
+tui ctl game "portal 2"
 tui theme new sunset nord</pre>
 
 <h2>Bugs</h2>

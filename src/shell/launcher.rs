@@ -4,6 +4,7 @@
 use crate::apps::{BUILTIN, calculator};
 use crate::cmd::{Cmd, expand, tilde};
 use crate::config::Config;
+use crate::games::{self, Start};
 use crate::gfx::*;
 use crate::theme::Theme;
 use crate::ui::{Input, List, fuzzy, hints};
@@ -115,11 +116,13 @@ fn desktop_entry(s: &str, gui: bool) -> Option<Item> {
     let cmd = if term { Cmd::Run(exec.clone()) } else { Cmd::Exec(exec.clone()) };
     let desc = m.get("Comment").or(m.get("GenericName")).copied().unwrap_or("");
     let bin = exec.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
-    Some(Item::new(if term { ">_" } else { "::" }, name, desc, "app", cmd).alias(&format!("{bin} {}", m.get("Keywords").copied().unwrap_or(""))))
+    // Games go by way of the library, which knows more about them.
+    let kind = if m.get("Categories").is_some_and(|c| c.split(';').any(|c| c == "Game")) { "game" } else { "app" };
+    Some(Item::new(if term { ">_" } else { "::" }, name, desc, kind, cmd).alias(&format!("{bin} {}", m.get("Keywords").copied().unwrap_or(""))))
 }
 
-pub fn scan() -> Installed {
-    let gui = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
+/// The system's menu.
+fn entries(gui: bool) -> Vec<Item> {
     let (mut apps, mut seen) = (vec![], HashSet::new());
     for d in data_dirs() {
         for e in std::fs::read_dir(d.join("applications")).into_iter().flatten().flatten() {
@@ -130,6 +133,21 @@ pub fn scan() -> Installed {
             }
         }
     }
+    apps
+}
+
+/// Games in the system's menu, by name.
+pub fn games() -> Vec<(String, Start)> {
+    entries(true).into_iter().filter(|i| i.kind == "game").filter_map(|i| Some((i.name, match i.cmd {
+        Cmd::Run(c) => Start::Text(c),
+        Cmd::Exec(c) => Start::Window(c),
+        _ => return None,
+    }))).collect()
+}
+
+pub fn scan() -> Installed {
+    let gui = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
+    let apps = entries(gui).into_iter().filter(|i| i.kind != "game").collect();
     let mut bins = HashSet::new();
     for d in std::env::var("PATH").unwrap_or_default().split(':') {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
@@ -184,6 +202,18 @@ fn catalogue(cfg: &Config, installed: &Installed, windows: Vec<(u32, String, Str
         v.push(Item::new("**", &a.name, if a.description.is_empty() { &a.command } else { &a.description }, "app", cmd).alias(&a.command).weigh(30));
     }
     v.extend(installed.apps.iter().cloned());
+    for g in games::all().into_iter().filter(|g| g.from != "TUI") {
+        let mut d = match g.from {
+            "app" => "A game".to_string(),
+            "text" => "A game made of text".to_string(),
+            f => format!("A game on {f}"),
+        };
+        if g.last > 0 {
+            d += &format!(", played {}", games::ago(g.last));
+        }
+        // The ones from the system's menu are listed with everything else in it.
+        v.push(Item::new("+:", &g.name, &d, if g.from == "app" { "app" } else { "game" }, Cmd::Game(g.name.clone())).alias("game play"));
+    }
     let act = |n: &str, d: &str, c: Cmd| Item::new("->", n, d, "action", c).weigh(-10);
     v.extend([
         act("Tile windows", "Arrange this workspace, or stop", Cmd::Tile),
@@ -204,6 +234,8 @@ fn catalogue(cfg: &Config, installed: &Installed, windows: Vec<(u32, String, Str
         act("Restart TUI", "Start again with the same windows", Cmd::Restart).alias("reboot reopen"),
         act("Reload settings", "Read config.toml again", Cmd::Reload).alias("config refresh"),
         act("Clear notifications", "Empty the list", Cmd::ClearNotifications),
+        act("Timer, 5 minutes", "Or type timer 10m tea", Cmd::Timer(Some((300, String::new())))).alias("alarm countdown remind"),
+        act("Timer, 25 minutes", "Or type timer 1h30m laundry", Cmd::Timer(Some((1500, String::new())))).alias("alarm countdown remind focus pomodoro"),
         act("Mute", "Silence the speakers, or not", Cmd::Volume("mute".into())).alias("volume sound audio"),
     ]);
     if installed.bins.binary_search(&"nmtui".to_string()).is_ok() {
@@ -274,6 +306,15 @@ impl Launcher {
                 let r = calculator::format(r);
                 v.push((9000, Item::new("+=", &r, "Enter copies the answer", "sum", Cmd::Copy(r.clone()))));
             }
+        if q.starts_with("timer ")
+            && let Ok(c @ Cmd::Timer(t)) = &Cmd::parse(&q) {
+                let (name, what) = match t {
+                    Some((s, w)) if !w.is_empty() => (format!("Timer for {w}"), format!("Tells you in {}", crate::ui::clock(*s))),
+                    Some((s, _)) => ("Timer".to_string(), format!("Tells you in {}", crate::ui::clock(*s))),
+                    None => ("Stop timers".to_string(), "All of them".to_string()),
+                };
+                v.push((9000, Item::new("->", &name, &what, "timer", c.clone())));
+            }
         if q.starts_with(['/', '~', '.']) {
             v.extend(paths(&q).into_iter().enumerate().map(|(i, x)| (8000 - i as i32, x)));
         }
@@ -310,7 +351,7 @@ impl Launcher {
 
     pub fn accept(&self) -> Option<Cmd> {
         let i = self.results.get(self.list.sel)?;
-        if matches!(i.kind, "app" | "action" | "program") {
+        if matches!(i.kind, "app" | "action" | "program" | "game") {
             let mut u = load_usage();
             *u.entry(i.name.clone()).or_default() += 1;
             save_usage(&u);
@@ -408,6 +449,7 @@ mod tests {
         for (q, want) in [("term", Cmd::App("terminal".into())), ("mon", Cmd::App("monitor".into())), ("set", Cmd::App("settings".into())), ("nord", Cmd::Theme("nord".into())), ("htop", Cmd::Run("htop".into())), ("shutdown", Cmd::PowerMenu), ("2+2*3", Cmd::Copy("8".into())), ("ls -la /", Cmd::Run("ls -la /".into())), ("zzz qqq", Cmd::Run("zzz qqq".into()))] {
             assert_eq!(l(q).results[0].cmd, want, "{q}");
         }
+        assert_eq!(l("timer 10m tea").results[0].cmd, Cmd::Timer(Some((600, "tea".into()))));
         assert!(l("/et").results.iter().any(|i| i.cmd == Cmd::OpenPath("/etc".into())));
     }
 
@@ -432,6 +474,7 @@ mod tests {
         let i = desktop_entry(s, false).unwrap();
         assert_eq!((i.name.as_str(), i.cmd), ("Vim", Cmd::Run("vim".into())));
         assert!(desktop_entry(&s.replace("Terminal=true", ""), false).is_none());
+        assert_eq!(desktop_entry(&s.replace("Terminal=true", "Categories=Game;ArcadeGame;"), true).unwrap().kind, "game");
         assert!(desktop_entry(&s.to_string().replace("Terminal=true", "Terminal=true\nNoDisplay=true"), true).is_none());
     }
 }

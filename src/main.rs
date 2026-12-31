@@ -6,7 +6,9 @@ mod cmd;
 mod config;
 mod conmouse;
 mod dbus;
+mod games;
 mod gfx;
+mod hole;
 mod icons;
 mod ipc;
 mod keep;
@@ -17,6 +19,7 @@ mod render;
 mod runner;
 mod session;
 mod shell;
+mod steam;
 mod syntax;
 mod sys;
 mod tape;
@@ -55,10 +58,12 @@ Usage:
 
 Commands for ctl:
   open APP|PATH         terminal, files, editor, monitor, calendar, calculator,
-                        settings, themes, widgets, snake, help, or any path
+                        settings, themes, widgets, games, orbit, snake, help, or any path
   edit PATH             open in the editor
   run COMMAND           run in a new terminal window
   exec COMMAND          start a graphical or background program
+  game NAME             play it; part of the name will do
+  timer 10m [WHAT]      say when the time is up; timer off stops them
   notify TITLE [BODY]   show a notification (--urgent to insist)
   theme NAME|next|prev
   wallpaper NAME|next|prev

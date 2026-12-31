@@ -5,8 +5,20 @@ use crate::shell::Msg;
 use std::io::{Read, Write};
 use std::sync::mpsc::Sender;
 
-/// True while our virtual console is the one on screen.
+/// Whether something graphical has borrowed the console, such as a game.
+fn lent() -> bool {
+    const KDGETMODE: u32 = 0x4b3b;
+    const KD_GRAPHICS: libc::c_int = 1;
+    let mut mode: libc::c_int = 0;
+    // SAFETY: writes one int, and fails harmlessly on anything but a console.
+    unsafe { libc::ioctl(0, KDGETMODE as _, &mut mode) == 0 && mode == KD_GRAPHICS }
+}
+
+/// True while our virtual console is the one on screen, showing text.
 fn active() -> bool {
+    if lent() {
+        return false;
+    }
     let Ok(on) = std::fs::read_to_string("/sys/class/tty/tty0/active") else { return true };
     let Ok(us) = std::fs::read_link("/proc/self/fd/0") else { return true };
     us.to_string_lossy() == format!("/dev/{}", on.trim())

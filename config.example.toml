@@ -3,10 +3,12 @@
 
 # dusk, tokyo-night, catppuccin, nord, gruvbox, rose-pine, forest, phosphor, amber,
 # dracula, one-dark, monokai, kanagawa, everforest, ayu, solarized, blueprint, cherry,
-# mono, paper, latte, solarized-light, dawn, or one of yours from ~/.config/tui/themes
+# mono, black-hole, paper, latte, solarized-light, dawn, or one of yours from
+# ~/.config/tui/themes
 theme = "dusk"
 
-# vista, aquarium, city, ocean, aurora, warp, matrix, donut, ember, life, plain
+# vista, aquarium, city, ocean, aurora, warp, matrix, donut, ember, life, black-hole,
+# plain
 wallpaper = "vista"
 wallpaper_fps = 12          # 0 holds the scene still
 
@@ -35,6 +37,7 @@ copy_on_select = true
 screensaver_after = 10      # minutes, 0 is never
 screensaver = "warp"
 lock_after = 0
+game_mode = true            # hold the scene still and the screensaver off during games
 
 restore = true              # start with the windows that were open last time
 keep_running = false        # tui leaves everything running when the terminal closes
@@ -56,4 +59,6 @@ autostart = []
 # "alt+z" = "run htop"
 # "alt+shift+n" = "theme next"
 # "f10" = "volume mute"
+# "alt+p" = "game portal 2"
+# "alt+b" = "timer 25m break"
 # "alt+w" = ""

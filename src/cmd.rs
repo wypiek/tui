@@ -106,6 +106,10 @@ pub enum Cmd {
     Volume(String),
     Brightness(String),
     Notify { title: String, body: String, urgent: bool },
+    /// Play the game with this name.
+    Game(String),
+    /// Say so after this many seconds, and what it was for. None stops them all.
+    Timer(Option<(u64, String)>),
     /// A notification that does something when clicked.
     Tell { title: String, body: String, then: Box<Cmd> },
     /// Focus the window with this id.
@@ -155,7 +159,7 @@ impl Cmd {
             "exec" => Cmd::Exec(need("a command")?),
             "files" if !rest.is_empty() => Cmd::OpenPath(expand(rest)),
             "editor" if !rest.is_empty() => Cmd::Edit(expand(rest)),
-            "terminal" | "files" | "editor" | "monitor" | "settings" | "themes" | "widgets" | "calendar" | "calculator" | "help" | "keys" | "snake" => {
+            "terminal" | "files" | "editor" | "monitor" | "settings" | "themes" | "widgets" | "calendar" | "calculator" | "help" | "keys" | "games" | "orbit" | "snake" => {
                 Cmd::App(verb.into())
             }
             "launcher" => Cmd::Launcher,
@@ -227,6 +231,13 @@ impl Cmd {
                 let (t, b) = need("a title")?.split_once('\n').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((rest.into(), String::new()));
                 Cmd::Notify { title: t, body: b, urgent: false }
             }
+            "game" => Cmd::Game(need("the name of a game")?),
+            "timer" if matches!(rest, "off" | "stop") => Cmd::Timer(None),
+            "timer" => {
+                let (t, what) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                let t = seconds(t).ok_or("`timer` needs a time such as 10m, 1h30m or 45s, or off")?;
+                Cmd::Timer(Some((t, what.trim().into())))
+            }
             "paste" => Cmd::Paste,
             "passthrough" => Cmd::Passthrough,
             "clear-notifications" => Cmd::ClearNotifications,
@@ -236,6 +247,22 @@ impl Cmd {
             _ => return Err(format!("unknown command `{verb}`")),
         })
     }
+}
+
+/// Read `10m`, `1h30m` or `45s`. A bare number is minutes. Up to a day.
+fn seconds(s: &str) -> Option<u64> {
+    if let Ok(m) = s.parse::<u64>() {
+        return Some(m).filter(|m| (1..=1440).contains(m)).map(|m| m * 60);
+    }
+    let (mut all, mut n) = (0u64, String::new());
+    for c in s.chars() {
+        match c {
+            '0'..='9' if n.len() < 6 => n.push(c),
+            'h' | 'm' | 's' => all += std::mem::take(&mut n).parse::<u64>().ok()? * [3600, 60, 1]["hms".find(c)?],
+            _ => return None,
+        }
+    }
+    Some(all).filter(|t| n.is_empty() && (1..=86400).contains(t))
 }
 
 pub fn home() -> PathBuf {
@@ -274,6 +301,12 @@ mod tests {
         assert_eq!(Cmd::parse("open files"), Ok(Cmd::App("files".into())));
         assert_eq!(Cmd::parse("open /etc/hosts"), Ok(Cmd::OpenPath("/etc/hosts".into())));
         assert_eq!(Cmd::parse("focus left"), Ok(Cmd::Focus(Dir::Left)));
+        assert_eq!(Cmd::parse("game  Portal 2"), Ok(Cmd::Game("Portal 2".into())));
+        assert_eq!(Cmd::parse("timer 10m  green tea"), Ok(Cmd::Timer(Some((600, "green tea".into())))));
+        assert_eq!(Cmd::parse("timer off"), Ok(Cmd::Timer(None)));
+        for (s, t) in [("25", Some(1500)), ("1h30m", Some(5400)), ("45s", Some(45)), ("", None), ("0", None), ("5x", None), ("m", None), ("1h5", None), ("99999999999h", None), ("25h", None)] {
+            assert_eq!(seconds(s), t, "{s}");
+        }
         assert!(Cmd::parse("workspace 0").is_err());
         assert!(Cmd::parse("theme nope").is_err());
         assert!(Cmd::parse("run").is_err());

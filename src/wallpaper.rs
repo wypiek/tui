@@ -6,7 +6,7 @@ use crate::gfx::*;
 use crate::theme::Theme;
 use std::f32::consts::{PI, TAU};
 
-pub const NAMES: &[&str] = &["vista", "aquarium", "city", "ocean", "aurora", "warp", "matrix", "donut", "ember", "life", "plain"];
+pub const NAMES: &[&str] = &["vista", "aquarium", "city", "ocean", "aurora", "warp", "matrix", "donut", "ember", "life", "black-hole", "plain"];
 
 pub fn describe(n: &str) -> &'static str {
     match n {
@@ -20,13 +20,14 @@ pub fn describe(n: &str) -> &'static str {
         "donut" => "The spinning torus, lit from above",
         "ember" => "A low fire",
         "life" => "Conway's game, reseeding as it settles",
+        "black-hole" => "Starlight bent around a glowing disc. Closed windows fall in",
         _ => "A still gradient that costs nothing to draw",
     }
 }
 
 const RAMP: &[u8] = b" .:-=+*#%@";
 
-fn ramp(v: f32) -> char {
+pub fn ramp(v: f32) -> char {
     RAMP[(v.clamp(0.0, 0.999) * RAMP.len() as f32) as usize] as char
 }
 
@@ -42,6 +43,7 @@ pub struct Wallpaper {
     step: i64,
     seed: i32,
     quiet: u32,
+    hole: crate::hole::Hole,
 }
 
 impl Wallpaper {
@@ -61,6 +63,7 @@ impl Wallpaper {
             "donut" => donut(b, t, th),
             "ember" => self.ember(b, t, th),
             "life" => self.life(b, t, th),
+            "black-hole" => self.hole.render(b, t, th, pan),
             _ => plain(b, th),
         }
     }

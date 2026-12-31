@@ -24,7 +24,7 @@ pub struct Snake {
 
 impl Snake {
     pub fn new() -> Snake {
-        let best = std::fs::read_to_string(crate::config::state_dir().join("snake")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+        let best = super::best("snake");
         let mut s = Snake { body: VecDeque::new(), dir: (1, 0), turns: VecDeque::new(), food: (0, 0), dims: (0, 0), next: 0.0, grow: 0, score: 0, best, dead: false, paused: true, seed: 0 };
         s.seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
         s
@@ -60,9 +60,7 @@ impl Snake {
             self.dead = true;
             if self.score > self.best {
                 self.best = self.score;
-                let d = crate::config::state_dir();
-                let _ = std::fs::create_dir_all(&d);
-                let _ = std::fs::write(d.join("snake"), self.best.to_string());
+                super::save_best("snake", self.best);
             }
             return;
         }

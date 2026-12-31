@@ -30,7 +30,8 @@ impl Desktop {
     pub(super) fn frame(&mut self, now: f64) -> std::io::Result<()> {
         self.dirty = false;
         self.drawn = now;
-        self.ghosts.retain(|g| now - g.at < wm::GLIDE);
+        self.ghosts.retain(|g| now - g.at < g.life());
+        self.ticked = self.timer_left();
         self.toasts.retain(|t| now < t.until);
         if self.osd.as_ref().is_some_and(|o| now >= o.2) {
             self.osd = None;
@@ -199,8 +200,12 @@ impl Desktop {
             }
         }
         for g in &self.ghosts {
-            let p = ((now - g.at) / wm::GLIDE) as f32;
+            let p = ((now - g.at) / g.life()) as f32;
             let dx = ((g.ws as f32 - pos) * s.w as f32).round() as i32;
+            if g.falls {
+                crate::hole::swallow(s, &g.buf, (g.r.x + dx, g.r.y), p, &self.th);
+                continue;
+            }
             for y in 0..g.buf.h {
                 for x in 0..g.buf.w {
                     let h = hash2(x, y);

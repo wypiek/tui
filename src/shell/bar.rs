@@ -127,6 +127,17 @@ impl Desktop {
             let t = (self.now() - at) as u64;
             single(s, &mut right, &[bit(format!("● {}:{:02}", t / 60, t % 60), Style::fg(th.on(th.bad)).bold())], th.bad, Hit::Cmd(Cmd::Record), hits);
         }
+        if let Some(t) = self.timers.first() {
+            let what = if t.what.is_empty() { "timer".into() } else { ellipsize(&t.what, 14) };
+            let stop = Cmd::Ask(if self.timers.len() > 1 { "Stop all timers?".into() } else { "Stop the timer?".into() }, Box::new(Cmd::Timer(None)));
+            let left = crate::ui::clock(self.timer_left().unwrap_or(0));
+            single(s, &mut right, &[bit(format!("{what} "), dim), bit(left, Style::fg(th.text).bold())], group, Hit::Cmd(stop), hits);
+        }
+        if let Some(p) = &self.playing {
+            let t = (self.now() - p.since) as u64 / 60;
+            let ink = Style::fg(th.on(th.accent2));
+            single(s, &mut right, &[bit(ellipsize(&p.name, if room >= 100 { 22 } else { 10 }), ink.bold()), bit(format!("  {}:{:02}", t / 60, t % 60), ink)], th.accent2, Hit::Cmd(Cmd::App("games".into())), hits);
+        }
         let st = self.sys.stats.lock().unwrap().clone();
         let heat = |v: f32| if v > 0.85 { th.bad } else if v > 0.6 { th.warn } else { th.good };
         // Each has a rank; when space runs out the lowest goes first.

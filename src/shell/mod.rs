@@ -42,6 +42,10 @@ pub enum Msg {
     /// The end of a job that ran elsewhere.
     Do(Cmd),
     Osd(String, u32),
+    /// What Steam is running now, if anything.
+    Playing(Option<u32>),
+    /// A game started from here has ended.
+    Played(String),
     ConMouse { dx: i32, dy: i32, buttons: u8, wheel: i32 },
     Quit,
 }
@@ -68,12 +72,32 @@ struct Note {
     when: String,
 }
 
-/// A closed window dissolving.
+/// A closed window dissolving, or falling into the black hole behind it.
 struct Ghost {
     buf: Buffer,
     r: Rect,
     ws: usize,
     at: f64,
+    falls: bool,
+}
+
+impl Ghost {
+    fn life(&self) -> f64 {
+        if self.falls { 0.8 } else { wm::GLIDE }
+    }
+}
+
+/// A game with a window of its own, while it runs.
+struct Playing {
+    name: String,
+    /// Its number, when Steam runs it.
+    steam: Option<u32>,
+    since: f64,
+}
+
+struct Timer {
+    ends: std::time::SystemTime,
+    what: String,
 }
 
 struct Menu {
@@ -182,6 +206,13 @@ pub struct Desktop {
     clips: VecDeque<extras::Clip>,
     /// When a recording started, and where it goes.
     recording: Option<(f64, PathBuf)>,
+    playing: Option<Playing>,
+    /// When Steam was last asked about.
+    steam_at: f64,
+    /// The one that ends first comes first.
+    timers: Vec<Timer>,
+    /// Time left on that one, as drawn.
+    ticked: Option<u64>,
     /// Left running with nobody looking, and how much happened since.
     unseen: Option<usize>,
     passthrough: bool,
@@ -274,6 +305,10 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
         clipboard: String::new(),
         clips: VecDeque::new(),
         recording: None,
+        playing: None,
+        steam_at: 0.0,
+        timers: vec![],
+        ticked: None,
         unseen: None,
         passthrough: false,
         window_mode: false,
@@ -303,7 +338,10 @@ pub fn start(rend: Renderer, size: (i32, i32), tx: Sender<Msg>, open: Vec<PathBu
     }
     std::thread::spawn({
         let tx = tx.clone();
-        move || tx.send(Msg::Installed(launcher::scan()))
+        move || {
+            crate::games::scan();
+            tx.send(Msg::Installed(launcher::scan()))
+        }
     });
     for e in errs {
         d.notify("Check your settings", &e, true);
@@ -504,7 +542,15 @@ impl Desktop {
         !self.windows.iter().any(|w| w.ws == self.ws && !w.min && matches!(w.mode, Mode::Max | Mode::Full) && !w.gliding(now) && !self.tiled[self.ws]) || self.cfg.glass > 0
     }
 
+    /// A game has the machine to itself, as far as we are concerned.
+    fn resting(&self) -> bool {
+        self.cfg.game_mode && self.playing.is_some() && !self.saver && self.lock.is_none()
+    }
+
     fn wall_fps(&self) -> f64 {
+        if self.resting() {
+            return 0.0;
+        }
         // Aim to spend at most a third of the time writing wallpaper to the host.
         let cap = if self.slow > 0.0 { 0.33 / self.slow } else { 60.0 };
         (self.cfg.wallpaper_fps as f64).min(cap).max(if self.cfg.wallpaper_fps == 0 { 0.0 } else { 1.0 })
@@ -538,6 +584,10 @@ impl Desktop {
         if let Some(o) = &self.osd {
             d = d.min(o.2);
         }
+        if let Some(t) = self.timers.first() {
+            // Just after the clock in the bar changes.
+            d = d.min(now + t.ends.duration_since(std::time::SystemTime::now()).map_or(0.0, |l| l.as_secs_f64().fract() + 0.01));
+        }
         d
     }
 
@@ -551,7 +601,8 @@ impl Desktop {
             return true;
         }
         let fps = self.wall_fps();
-        self.dirty
+        self.timer_left() != self.ticked
+            || self.dirty
             || self.animating(now)
             || fps > 0.0 && self.wall_visible(now) && self.cfg.wallpaper != "plain" && now >= self.wall_at + 1.0 / fps
             || self.windows.iter().any(|w| w.ws == self.ws && !w.min && (w.dirty || w.app.fps() > 0 && now >= w.drawn + 1.0 / w.app.fps() as f64))
@@ -570,13 +621,24 @@ impl Desktop {
             self.update_at = now;
             crate::update::daily(self.tx.clone());
         }
+        self.ring();
+        if now - self.steam_at > 5.0 && crate::games::has_steam() {
+            self.steam_at = now;
+            let (tx, was) = (self.tx.clone(), self.playing.as_ref().and_then(|p| p.steam));
+            std::thread::spawn(move || {
+                let id = crate::steam::now();
+                if id != was {
+                    let _ = tx.send(Msg::Playing(id));
+                }
+            });
+        }
         let mins = (now - self.last_input) / 60.0;
         let (s, l) = (self.cfg.screensaver_after as f64, self.cfg.lock_after as f64);
         if l > 0.0 && mins >= l && self.lock.is_none() {
             // Restart the count, so a refused lock is not retried every frame.
             self.last_input = self.now();
             self.run_cmd(Cmd::Lock);
-        } else if s > 0.0 && mins >= s && !self.saver && self.lock.is_none() {
+        } else if s > 0.0 && mins >= s && !self.saver && self.lock.is_none() && !self.resting() {
             self.saver = true;
             self.dirty = true;
         }
@@ -627,6 +689,21 @@ impl Desktop {
                 self.osd = Some((s, v, self.now() + 1.4));
                 self.dirty = true;
             }
+            Msg::Playing(Some(id)) => {
+                let name = crate::games::all().into_iter().find(|g| g.id() == Some(id)).map_or("A game".into(), |g| g.name);
+                self.play_ended();
+                self.play_began(name, Some(id));
+            }
+            Msg::Playing(None) => {
+                if self.playing.as_ref().is_some_and(|p| p.steam.is_some()) {
+                    self.play_ended();
+                }
+            }
+            Msg::Played(name) => {
+                if self.playing.as_ref().is_some_and(|p| p.steam.is_none() && p.name == name) {
+                    self.play_ended();
+                }
+            }
             Msg::ConMouse { dx, dy, buttons, wheel } => self.con_mouse(dx, dy, buttons, wheel),
             Msg::Quit => self.quit = true,
         }
@@ -641,7 +718,7 @@ impl Desktop {
         let mut close = false;
         let focused = self.focus == Some(id) && self.lock.is_none() && self.unseen.is_none() && !self.saver;
         let w = self.windows.iter_mut().find(|w| w.id == id)?;
-        let mut cx = Cx { theme: &self.th, config: &self.cfg, sys: &self.sys, clipboard: &self.clipboard, focused, t, cmds: &mut cmds, close: &mut close };
+        let mut cx = Cx { theme: &self.th, config: &self.cfg, sys: &self.sys, clipboard: &self.clipboard, focused, console: self.rend.console, t, cmds: &mut cmds, close: &mut close };
         let r = f(w.app.as_mut(), &mut cx);
         if close {
             self.close(id);
@@ -769,14 +846,20 @@ impl Desktop {
 
     fn close(&mut self, id: u32) {
         let Some(i) = self.windows.iter().position(|w| w.id == id) else { return };
+        let mut ghost = None;
         if self.cfg.animations && !self.windows[i].min {
             let now = self.now();
             let r = self.windows[i].visual(now);
             let mut b = Buffer::new(r.w, r.h);
             self.paint_window(&mut b, &self.windows[i], Rect::new(0, 0, r.w, r.h), false);
-            self.ghosts.push(Ghost { buf: b, r, ws: self.windows[i].ws, at: now });
+            ghost = Some(Ghost { buf: b, r, ws: self.windows[i].ws, at: now, falls: false });
         }
         self.windows.remove(i);
+        if let Some(mut g) = ghost {
+            // It takes a hole that can be seen.
+            g.falls = self.cfg.wallpaper == "black-hole" && self.wall_visible(g.at) && !self.resting();
+            self.ghosts.push(g);
+        }
         if matches!(self.drag, Some(Drag::Move(d, ..) | Drag::Resize(d, ..) | Drag::Content(d)) if d == id) {
             self.drag = None;
         }
@@ -918,7 +1001,7 @@ impl Desktop {
         } else if is_text(&p) {
             self.edit(p);
         } else if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
-            self.exec(&format!("xdg-open {}", quote(&p.display().to_string())));
+            self.exec(&format!("xdg-open {}", quote(&p.display().to_string())), None);
         } else {
             self.notify("Nothing here opens that", &tilde(&p), false);
         }
@@ -936,8 +1019,8 @@ impl Desktop {
         }
     }
 
-    /// Start a program that has its own window, or none.
-    fn exec(&mut self, c: &str) {
+    /// Start a program that has its own window, or none. `game` is its name if it is one.
+    fn exec(&mut self, c: &str, game: Option<String>) {
         use std::os::unix::process::CommandExt;
         let mut cmd = Command::new("/bin/sh");
         cmd.arg("-c").arg(c).current_dir(home()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -951,9 +1034,15 @@ impl Desktop {
         match cmd.spawn() {
             Ok(mut ch) => {
                 let (tx, c) = (self.tx.clone(), c.to_string());
+                if let Some(g) = &game {
+                    self.play_began(g.clone(), None);
+                }
                 std::thread::spawn(move || {
                     if ch.wait().is_ok_and(|s| s.code() == Some(127)) {
                         let _ = tx.send(Msg::Notify { title: "Command not found".into(), body: c, urgent: true });
+                    }
+                    if let Some(g) = game {
+                        let _ = tx.send(Msg::Played(g));
                     }
                 });
             }
@@ -1005,7 +1094,7 @@ impl Desktop {
                         self.close(id);
                     }
                 // One of each is plenty for these.
-                if matches!(a.as_str(), "settings" | "monitor" | "calendar" | "help" | "themes") {
+                if matches!(a.as_str(), "settings" | "monitor" | "calendar" | "help" | "themes" | "games") {
                     let n = apps::BUILTIN.iter().find(|b| b.id == a).map(|b| b.name).unwrap_or("");
                     if let Some(id) = self.windows.iter().find(|w| w.app.title() == n).map(|w| w.id) {
                         return self.activate(id);
@@ -1028,7 +1117,7 @@ impl Desktop {
             }
             Cmd::Run(c) => self.terminal(c, None),
             Cmd::RunIn(c, d) => self.terminal(c, Some(d)),
-            Cmd::Exec(c) => self.exec(&c),
+            Cmd::Exec(c) => self.exec(&c, None),
             Cmd::Launcher => {
                 if matches!(self.overlay, Overlay::Launcher(_)) {
                     self.overlay = Overlay::None;
@@ -1322,6 +1411,8 @@ impl Desktop {
                 });
             }
             Cmd::Notify { title, body, urgent } => self.notify(&title, &body, urgent),
+            Cmd::Game(n) => self.play(&n),
+            Cmd::Timer(t) => self.set_timer(t),
             Cmd::Tell { title, body, then } => self.tell(&title, &body, false, Some(*then)),
             Cmd::Activate(id) => {
                 self.overlay = Overlay::None;
@@ -1507,6 +1598,10 @@ impl Desktop {
         if let Cmd::Set(k, v) = &c {
             self.cfg.clone().set(k, v)?;
         }
+        if let Cmd::Game(n) = &c
+            && crate::games::find(n).is_none() {
+                return Err(format!("no game like `{n}`; tui ctl open games shows them"));
+            }
         self.run_cmd(c);
         Ok(String::new())
     }

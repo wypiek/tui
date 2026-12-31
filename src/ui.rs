@@ -132,6 +132,11 @@ impl List {
     }
 }
 
+/// Seconds as a clock shows them: `9:41`, or `1:02:03`.
+pub fn clock(s: u64) -> String {
+    if s < 3600 { format!("{}:{:02}", s / 60, s % 60) } else { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) }
+}
+
 /// A row of `key action` pairs. Stops cleanly when it runs out of room.
 pub fn hints(b: &mut Buffer, x: i32, y: i32, w: i32, items: &[(&str, &str)], th: &Theme) {
     let mut cx = x;

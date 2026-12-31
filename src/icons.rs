@@ -14,6 +14,8 @@ pub fn hue(badge: &str, th: &Theme) -> Rgb {
         "+=" => th.accent,
         "╧╤" => th.accent2,
         "~o" => th.good,
+        "+:" => th.ansi[5],
+        "@." => th.warn,
         " ?" => th.ansi[4].mix(th.accent2, 0.5),
         "##" => th.ansi[5],
         "%%" => th.accent,

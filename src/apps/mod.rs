@@ -4,8 +4,10 @@ pub mod calculator;
 pub mod calendar;
 pub mod editor;
 pub mod files;
+pub mod games;
 pub mod help;
 pub mod monitor;
+pub mod orbit;
 pub mod settings;
 pub mod snake;
 pub mod terminal;
@@ -31,6 +33,8 @@ pub struct Cx<'a> {
     pub sys: &'a Sys,
     pub clipboard: &'a str,
     pub focused: bool,
+    /// On the bare console, with its few colours and characters.
+    pub console: bool,
     /// Seconds since start, for animation.
     pub t: f64,
     pub cmds: &'a mut Vec<Cmd>,
@@ -128,9 +132,22 @@ pub const BUILTIN: &[Builtin] = &[
     Builtin { id: "calculator", name: "Calculator", desc: "Expressions, history and variables", icon: "+=" },
     Builtin { id: "settings", name: "Settings", desc: "Themes, wallpaper and behaviour", icon: "╧╤" },
     Builtin { id: "themes", name: "Theme maker", desc: "Make a theme of your own, or change one", icon: "%%" },
+    Builtin { id: "games", name: "Games", desc: "Your Steam library and other games", icon: "+:" },
+    Builtin { id: "orbit", name: "Orbit", desc: "Circle a black hole, catch sparks, stay out", icon: "@." },
     Builtin { id: "snake", name: "Snake", desc: "Eat, grow, do not bite yourself", icon: "~o" },
     Builtin { id: "help", name: "Help", desc: "Getting started and every shortcut", icon: " ?" },
 ];
+
+/// The best score so far in one of our own games.
+pub fn best(game: &str) -> u32 {
+    std::fs::read_to_string(crate::config::state_dir().join(game)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+pub fn save_best(game: &str, n: u32) {
+    let d = crate::config::state_dir();
+    let _ = std::fs::create_dir_all(&d);
+    let _ = std::fs::write(d.join(game), n.to_string());
+}
 
 /// Create a built-in app that needs no arguments. `terminal` is made by the shell.
 pub fn create(id: &str, wake: &Waker) -> Option<Box<dyn App>> {
@@ -143,6 +160,8 @@ pub fn create(id: &str, wake: &Waker) -> Option<Box<dyn App>> {
         "settings" => Box::new(settings::Settings::new()),
         "widgets" => Box::new(settings::Settings::bar()),
         "themes" => Box::new(themer::Themer::new()),
+        "games" => Box::new(games::Games::new(wake.clone())),
+        "orbit" => Box::new(orbit::Orbit::new()),
         "snake" => Box::new(snake::Snake::new()),
         "help" => Box::new(help::Help::new(0)),
         "keys" => Box::new(help::Help::new(1)),

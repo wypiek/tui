@@ -1,5 +1,5 @@
 //! What sits over the windows for a moment: the drop-down terminal, the things you
-//! copied before, and picking part of the screen to keep.
+//! copied before, and picking part of the screen to keep. Then games and timers.
 
 use super::*;
 use crate::keys::{CTRL, SHIFT};
@@ -126,6 +126,77 @@ fn new_file(kind: &str, usual: &str, end: &str) -> PathBuf {
 }
 
 impl Desktop {
+    // ── games ───────────────────────────────────────────────────────────────
+
+    pub(super) fn play(&mut self, name: &str) {
+        let Some(g) = crate::games::find(name) else {
+            return self.notify("No such game", name, false);
+        };
+        let on = crate::games::stage(self.rend.console);
+        let c = match crate::games::command(&g, on) {
+            Ok(c) => c,
+            Err(why) => return self.notify(&format!("{} cannot start here", g.name), why, false),
+        };
+        crate::games::played(&g.name, 0);
+        match c {
+            // Steam stays when the game is over, so it is asked what it runs instead.
+            Cmd::Exec(c) if g.id().is_some() => {
+                self.notify(&g.name, "Steam is starting it", false);
+                self.exec(&c, None);
+            }
+            Cmd::Exec(c) => self.exec(&c, Some(g.name)),
+            c => self.run_cmd(c),
+        }
+    }
+
+    pub(super) fn play_began(&mut self, name: String, steam: Option<u32>) {
+        self.playing = Some(Playing { name, steam, since: self.now() });
+        self.dirty = true;
+    }
+
+    pub(super) fn play_ended(&mut self) {
+        let Some(p) = self.playing.take() else { return };
+        let mins = ((self.now() - p.since) / 60.0) as u32;
+        if mins > 0 {
+            self.notify(&p.name, &format!("You played for {}", crate::games::span(mins)), false);
+        }
+        crate::games::played(&p.name, mins);
+        // Playing was not being away. The screen may have been someone else's meanwhile.
+        self.last_input = self.now();
+        self.wall_at = -1.0;
+        self.rend.invalidate();
+        self.dirty = true;
+    }
+
+    // ── timers ──────────────────────────────────────────────────────────────
+
+    pub(super) fn set_timer(&mut self, t: Option<(u64, String)>) {
+        match t {
+            Some((secs, what)) => {
+                // The clock on the wall, so that time asleep counts too.
+                self.timers.push(Timer { ends: std::time::SystemTime::now() + Duration::from_secs(secs), what });
+                self.timers.sort_by_key(|t| t.ends);
+            }
+            None => self.timers.clear(),
+        }
+        self.dirty = true;
+    }
+
+    /// Seconds until the next one, if there is any.
+    pub(super) fn timer_left(&self) -> Option<u64> {
+        let left = self.timers.first()?.ends.duration_since(std::time::SystemTime::now()).unwrap_or_default();
+        Some(left.as_secs_f64().ceil() as u64)
+    }
+
+    /// Say which timers are done.
+    pub(super) fn ring(&mut self) {
+        while self.timers.first().is_some_and(|t| t.ends <= std::time::SystemTime::now()) {
+            let t = self.timers.remove(0);
+            self.notify("Time is up", &t.what, true);
+            self.rend.raw("\x07");
+        }
+    }
+
     // ── the drop-down terminal ──────────────────────────────────────────────
 
     pub(super) fn drop_shown(&self) -> Option<u32> {

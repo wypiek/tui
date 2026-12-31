@@ -43,6 +43,8 @@ pub struct Config {
     pub notify_after: u32,
     /// Look for a new version once a day.
     pub update_check: bool,
+    /// Hold the scene still while a game runs, and leave the screensaver out of it.
+    pub game_mode: bool,
     pub workspaces: usize,
     pub tiling: bool,
     pub gap: i32,
@@ -140,6 +142,7 @@ impl Default for Config {
             keep_running: false,
             notify_after: 10,
             update_check: true,
+            game_mode: true,
             workspaces: 4,
             tiling: false,
             gap: 1,
@@ -285,6 +288,7 @@ impl Config {
             "keep_running" => self.keep_running = flag(key, v)?,
             "notify_after" => self.notify_after = num(key, v, 0, 3600)?,
             "update_check" => self.update_check = flag(key, v)?,
+            "game_mode" => self.game_mode = flag(key, v)?,
             "workspaces" => self.workspaces = num(key, v, 1, 9)? as usize,
             "tiling" => self.tiling = flag(key, v)?,
             "gap" => self.gap = num(key, v, 0, 4)? as i32,

@@ -2,6 +2,16 @@
 
 The newest section is what `tui update` shows, so keep it short and plain.
 
+## 0.5.0
+
+- A black hole: the `black-hole` scene bends light the way gravity does, and a window you
+  close falls in. There is a theme to go with it, and they work apart too.
+- Games: one list of your Steam games, the ones in the system's menu, and text games such
+  as NetHack. Pick one and press Enter. While it runs, the desktop holds still. In a
+  session from the login screen, Steam needs `cage` 0.3.1 or newer.
+- Orbit, a small game: catch the sparks, and stay out of the hole.
+- Timers: press Ctrl+Space and type `timer 10m tea`. The bar counts down.
+
 ## 0.4.0
 
 - Leave it running. Start with `tui attach`, then close the terminal or lose the

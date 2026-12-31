@@ -167,8 +167,42 @@ to paste one. The list is never written to disk and is gone when you log out.
 | Settings | themes, scenery and behaviour, with a live preview |
 | Theme maker | sliders for every colour; the whole desktop follows as you move them |
 
-There is also a calendar, a calculator and snake. Anything else you run in a
-terminal runs in a window here, and takes on the theme's colours.
+There is also a calendar, a calculator, snake and orbit, where you catch sparks
+around a black hole without falling in. Anything else you run in a terminal runs in
+a window here, and takes on the theme's colours.
+
+## Games
+
+Press `Ctrl+Space` and type "games", or just the name of a game. The library lists
+what Steam has installed, the games in your system's menu, and games made of text
+such as NetHack, with the one you played last at the top. `Enter` plays it.
+
+Lutris and Heroic games are there too, once you have added them to the menu from
+their own settings.
+
+A Steam game draws its own picture, so it opens outside TUI:
+
+| TUI runs | Games made of text | Steam and other graphical games |
+|---|---|---|
+| in a terminal on another desktop | yes | yes, each in its own window |
+| from the login screen | yes | yes, over TUI, which is back when you quit |
+| on the text console | yes | with [`gamescope`](https://github.com/ValveSoftware/gamescope) installed |
+| over SSH | yes | no |
+
+From the login screen this needs `cage` 0.3.1 or newer. Older ones crash whenever a
+program that uses X11 closes, and Steam and most games do, so TUI will not start
+them there. `cage -v` says which you have. With `gamescope` installed, games run
+inside that instead.
+
+While a game runs, the bar shows its name and how long you have played, the scene
+holds still, and the screensaver waits. "Rest during games" in Settings turns that
+off, on the Session page. `tui ctl game "portal 2"` starts one from a key or script.
+
+## Timers
+
+Press `Ctrl+Space` and type `timer 10m tea`. The bar counts down and TUI tells you
+when it is done. `tui ctl timer 25m` does the same from a key or script, and
+`tui ctl timer off` stops them all.
 
 ## Scenes and themes
 
@@ -177,12 +211,15 @@ terminal runs in a window here, and takes on the theme's colours.
 Any scene works in any theme.
 
 **Scenes:** `vista` `aquarium` `city` `ocean` `aurora` `warp` `matrix` `donut`
-`ember` `life` `plain`
+`ember` `life` `black-hole` `plain`
 
 **Themes:** `dusk` `tokyo-night` `catppuccin` `nord` `gruvbox` `rose-pine`
 `forest` `phosphor` `amber` `dracula` `one-dark` `monokai` `kanagawa`
-`everforest` `ayu` `solarized` `blueprint` `cherry` `mono`, and in light:
-`paper` `latte` `solarized-light` `dawn`
+`everforest` `ayu` `solarized` `blueprint` `cherry` `mono` `black-hole`, and in
+light: `paper` `latte` `solarized-light` `dawn`
+
+In the `black-hole` scene the light really is bent the way gravity bends it, and a
+window you close falls in.
 
 ## Make a theme
 
@@ -297,7 +334,9 @@ there. `notify_after` changes how long, and 0 turns it off.
   also has only 16 colours and simpler characters.
 - **Firefox, Chrome and other graphical programs** open in their own windows
   outside TUI, and only when there is a graphical session around it. Text
-  browsers such as w3m and lynx run in a TUI window.
+  browsers such as w3m and lynx run in a TUI window. [Games](#games) has a way
+  around that on the console. In a session from the login screen, `cage` older than
+  0.3.1 crashes when one that uses X11 closes.
 - **The lock screen** asks for your login password, but it guards the terminal
   TUI runs in, not the machine. On a console, someone can still switch to
   another one. In a window, they can use the rest of your desktop.
@@ -326,6 +365,8 @@ cargo clippy --all-targets -- -D warnings
 | `src/keep.rs` | leaving the desktop running, and coming back to it |
 | `src/picture.rs`, `src/tape.rs` | pictures and recordings of the screen |
 | `src/music.rs` | the music widget, and talking to players |
+| `src/games.rs`, `src/steam.rs` | the game library, and reading Steam's |
+| `src/hole.rs` | the black hole |
 | `src/render.rs` | turns each frame into the fewest bytes that change the screen |
 | `site` | the web page, with the desktop itself running in it |
 
